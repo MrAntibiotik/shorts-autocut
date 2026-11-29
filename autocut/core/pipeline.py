@@ -28,6 +28,7 @@ from autocut.core.config import load_profile, output_dir, work_dir
 from autocut.core.errors import UserError
 from autocut.core.fusion import assign_to_battles, fuse, split_by_gaps
 from autocut.core.layout import Layout, compute_layout
+from autocut.main.chapters import brief as chapters_brief
 from autocut.core.media import probe
 from autocut.core.render import Overlay, render_short
 from autocut.core.report import write_reports
@@ -147,6 +148,13 @@ class Job:
             "recordings": recs,
             "elapsed_s": round(time.time() - t0, 1),
         }
+        try:   # таймкоди для YouTube: 00:00 — Початок, далі кожен бій із шкодою / засвітом
+            from autocut.main.chapters import write as write_chapters
+            self.result["chapters"] = write_chapters(self.out, recs)
+            if self.result["chapters"]:
+                log.info("Таймкоди для YouTube (%s):\n%s", self.out.name, self.result["chapters"])
+        except Exception as e:  # noqa: BLE001
+            log.warning("Таймкоди для YouTube не вийшли: %s", e)
         write_lua(self.out / "job_result.lua", self.result)
         (self.out / "job.json").write_text(json.dumps(self.result, ensure_ascii=False, indent=2), encoding="utf-8")
         write_status(self.settings, status="done", stage="готово", percent=100,
@@ -448,6 +456,7 @@ class Job:
             "layout": layout.to_dict(), "shorts": shorts_out, "highlights": highlights_out,
             "zones": prof.get("zones"), "mode": prof.get("mode"), "start": start, "end": end,
             "range": [start, end],
+            "battles": chapters_brief(battles),          # для таймкодів YouTube (початок кожного бою)
         }
 
     # ------------------------------------------------------------------ заклик і картинки тексту

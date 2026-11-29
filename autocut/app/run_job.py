@@ -534,6 +534,9 @@ def gui(settings, log_file: Path):
                     show_total(1.0)
                     set_status(f"Готово · шортсів: {total}", "ok")
                     append(f"✓ Готово. Шортсів: {total}")
+                    if data.get("chapters"):
+                        append("— Таймкоди для YouTube (кнопка «📋 Копіювати таймкоди» внизу):")
+                        append(data["chapters"])
                     total_lbl.config(text=f"Готово за {fmt_time(time.time() - t_start[0], 0)}")
                     stage_lbl.config(text=f"✓ Готово! Шортсів: {total}.\nПоверніться в DaVinci і натисніть "
                                           "Workspace → Scripts → Shorts Autocut ще раз — таймлайни зберуться.")
@@ -564,6 +567,13 @@ def gui(settings, log_file: Path):
                 SubsEditor(root, settings, Path(result["job_dir"]))
 
             tk.Button(pbtns, text="Редагувати субтитри…", command=edit_subs).pack(side="left")
+        if result.get("chapters"):
+            def copy_chapters():
+                root.clipboard_clear()
+                root.clipboard_append(result["chapters"])
+                chap_btn.config(text="✓ Скопійовано — вставте в опис відео на YouTube")
+            chap_btn = tk.Button(pbtns, text="📋 Копіювати таймкоди", command=copy_chapters)
+            chap_btn.pack(side="left", padx=10)
         tk.Button(pbtns, text="Закрити", command=root.destroy).pack(side="right", padx=10)
 
     def start():

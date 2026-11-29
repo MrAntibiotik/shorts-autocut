@@ -359,7 +359,7 @@ class Bot:
     MENU_CMDS = {"📋 Нові шортси на перевірку": "/shorts", "⏳ Що зараз робиться": "/status",
                  "✅ Схвалені (до публікації)": "/kept", "📁 Усі нарізки": "/all", "🔄 Оновити програму": "/update",
                  "🧹 Очистити чат": "/clear", "🗑 Видалені — відновити": "/deleted", "🇬🇧 EU: реплеї → шортси": "/replays",
-                 "👥 Доступ: адміністратори й перегляд": "/users",
+                 "👥 Доступ: адміністратори й перегляд": "/users", "🕘 Таймкоди стріму для YouTube": "/chapters",
                  # старі підписи (меню до оновлення) — теж працюють
                  "📋 Шортси": "/shorts", "⏳ Статус": "/status", "📤 До публікації": "/kept",
                  "📁 Усі результати": "/all", "🔄 Оновлення": "/update", "🗑 Видалені": "/deleted", "🎮 Реплеї": "/replays"}
@@ -371,7 +371,8 @@ class Bot:
         """Нижнє меню за роллю: власнику — ще «👥 Доступ»; глядачу — лише статус і очищення чату."""
         r = self.role()
         if r == "owner":
-            return {**self.MENU, "keyboard": self.MENU["keyboard"] + [[{"text": "👥 Доступ: адміністратори й перегляд"}]]}
+            return {**self.MENU, "keyboard": self.MENU["keyboard"] + [[{"text": "🕘 Таймкоди стріму для YouTube"},
+                                                                         {"text": "👥 Доступ: адміністратори й перегляд"}]]}
         return self.MENU if r in CONTROL else self.VIEW_MENU
 
     def delete_msg(self, mid) -> None:
@@ -648,6 +649,26 @@ class Bot:
         return n
 
     # -------------------------------------------------------------- команди
+    def send_chapters(self, job_dir: Path | None = None) -> bool:
+        """Таймкоди для опису відео стріму на YouTube: 00:00 — Початок, далі кожен бій. Лежить добу."""
+        from autocut.main.chapters import FILE_NAME, from_job
+        jobs = [job_dir] if job_dir else list(reversed(list_jobs(self.settings)))
+        for jd in jobs:
+            job = load_job(jd) if jd else None
+            body = from_job(job) if job else ""
+            if body:
+                n = body.count("\n")
+                warn = ("\n\n⚠ YouTube показує розділи, коли їх щонайменше 3 (тут лише один бій)." if n < 2 else "")
+                self.send(f"🕘 Таймкоди для опису стріму на YouTube ({jd.name}) — скопіюйте в опис відео:\n\n"
+                          f"{body}{warn}\n\nФайл: {jd / FILE_NAME}", ttl=24 * 3600)
+                return True
+        if not job_dir:
+            self.send("Таймкодів ще немає — вони з'являються після нарізки стріму (з початком кожного бою).")
+        return False
+
+    def cmd_chapters(self):
+        self.send_chapters()
+
     def cmd_status(self):
         self.update_card(force=True, bottom=True)               # картка — і є статус
         st = read_status(self.settings) or {}
@@ -1182,6 +1203,8 @@ class Bot:
             self.cmd_deleted()
         elif cmd == "/status":
             self.cmd_status()
+        elif cmd == "/chapters":
+            self.cmd_chapters()
         elif cmd == "/shorts":
             self.cmd_shorts()
         elif cmd == "/all":
@@ -1216,6 +1239,7 @@ class Bot:
                     shown = max(shown, self.show_job(job_dir))
             if not shown:
                 self.send(f"✅ {st.get('message') or 'Обробка завершена'} — нових шортсів немає.")
+            self.send_chapters(job_dir)                      # таймкоди стріму для YouTube — власнику
         elif s == "error":
             self.send(f"❌ Обробка завершилась з помилкою: {st.get('message', '')}", ttl=TTL_ERROR)
         self.update_card(force=True)
