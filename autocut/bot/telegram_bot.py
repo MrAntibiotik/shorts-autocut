@@ -513,12 +513,13 @@ class Bot:
         rows = (markup or {}).get("inline_keyboard") or []
         return TTL_BUTTONS if any(rows) else TTL_INFO
 
-    def send(self, text: str, markup: dict | None = None, ttl="auto", silent: bool = False):
+    def send(self, text: str, markup: dict | None = None, ttl="auto", silent: bool = False, html: bool = False):
         """Повідомлення в чат. Усе, крім картки й непідтверджених шортсів, — тимчасове:
-        ttl="auto" — 2 хв (з кнопками — 15 хв), число — свої секунди, None — постійне."""
+        ttl="auto" — 2 хв (з кнопками — 15 хв), число — свої секунди, None — постійне. html — розмітка HTML."""
+        extra = {"parse_mode": "HTML"} if html else {}
         res = self.api.call("sendMessage", chat_id=self.cid, text=text,
                             reply_markup=markup if markup is not None else self.menu(),
-                            disable_web_page_preview=True, disable_notification=silent)
+                            disable_web_page_preview=True, disable_notification=silent, **extra)
         self.track(res, self._auto_ttl(markup) if ttl == "auto" else ttl)
         return res
 
@@ -649,22 +650,45 @@ class Bot:
         return n
 
     # -------------------------------------------------------------- команди
-    def send_chapters(self, job_dir: Path | None = None) -> bool:
-        """Таймкоди для опису відео стріму на YouTube: 00:00 — Початок, далі кожен бій. Лежить добу."""
-        from autocut.main.chapters import FILE_NAME, from_job
-        jobs = [job_dir] if job_dir else list(reversed(list_jobs(self.settings)))
-        for jd in jobs:
-            job = load_job(jd) if jd else None
-            body = from_job(job) if job else ""
-            if body:
-                n = body.count("\n")
-                warn = ("\n\n⚠ YouTube показує розділи, коли їх щонайменше 3 (тут лише один бій)." if n < 2 else "")
-                self.send(f"🕘 Таймкоди для опису стріму на YouTube ({jd.name}) — скопіюйте в опис відео:\n\n"
-                          f"{body}{warn}\n\nФайл: {jd / FILE_NAME}", ttl=24 * 3600)
-                return True
-        if not job_dir:
-            self.send("Таймкодів ще немає — вони з'являються після нарізки стріму (з початком кожного бою).")
-        return False
+    def send_chapters(self, latest: dict | None = None, quiet: bool = False) -> bool:
+        """Таймкоди для опису стріму на YouTube — блоком, який копіюється одним натиском. Лежить добу.
+        Беруться останні (після «Почати» чи «🕘 Лише таймкоди»), інакше — з останньої нарізки."""
+        import html as _h
+
+        from autocut.main.chapters import FILE_NAME, from_job, read_latest
+        latest = latest or read_latest(self.settings)
+        body, source, file = "", "", ""
+        if latest and latest.get("text"):
+            body, source, file = latest["text"], latest.get("source", ""), latest.get("file", "")
+        else:
+            for jd in reversed(list_jobs(self.settings)):
+                job = load_job(jd)
+                body = from_job(job) if job else ""
+                if body:
+                    source, file = jd.name, str(jd / FILE_NAME)
+                    break
+        if not body:
+            if not quiet:
+                self.send("Таймкодів ще немає — вони з'являються після нарізки стріму або кнопки «🕘 Лише таймкоди».")
+            return False
+        warn = ("\n⚠ YouTube показує розділи, коли їх щонайменше 3 (тут лише один бій)." if body.count("\n") < 2 else "")
+        self.send(f"🕘 Таймкоди стріму для YouTube ({_h.escape(source)}) — натисніть на блок нижче, він скопіюється, "
+                  f"і вставте в опис відео:\n\n<pre>{_h.escape(body)}</pre>{warn}"
+                  + (f"\n\nФайл: {_h.escape(str(file))}" if file else ""), ttl=24 * 3600, html=True)
+        return True
+
+    def watch_chapters(self) -> None:
+        """Нові таймкоди (після обробки стріму чи «🕘 Лише таймкоди» у вікні) — одразу власнику в Telegram."""
+        from autocut.main.chapters import read_latest
+        latest = read_latest(self.settings)
+        t = float((latest or {}).get("time") or 0)
+        if not hasattr(self, "chapters_seen"):
+            self.chapters_seen = t                 # після запуску бота старі таймкоди не надсилаємо
+            return
+        if t > self.chapters_seen and self.owner is not None:
+            self.chapters_seen = t
+            with self.as_chat(self.owner):
+                self.send_chapters(latest, quiet=True)
 
     def cmd_chapters(self):
         self.send_chapters()
@@ -1239,7 +1263,6 @@ class Bot:
                     shown = max(shown, self.show_job(job_dir))
             if not shown:
                 self.send(f"✅ {st.get('message') or 'Обробка завершена'} — нових шортсів немає.")
-            self.send_chapters(job_dir)                      # таймкоди стріму для YouTube — власнику
         elif s == "error":
             self.send(f"❌ Обробка завершилась з помилкою: {st.get('message', '')}", ttl=TTL_ERROR)
         self.update_card(force=True)
@@ -1386,6 +1409,10 @@ class Bot:
                     self.watch_status()
                 except Exception as e:
                     log.warning("Статус: %s", e)
+                try:
+                    self.watch_chapters()          # нові таймкоди стріму — у Telegram
+                except Exception as e:  # noqa: BLE001
+                    log.warning("Таймкоди: %s", e)
                 for c in self.access.recipients():
                     try:
                         with self.as_chat(c):

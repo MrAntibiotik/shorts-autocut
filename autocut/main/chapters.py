@@ -87,6 +87,33 @@ def write_named(folder: Path, recordings: list[Path], recs: list[dict]) -> tuple
     return path, body
 
 
+def latest_path(settings: dict) -> Path:
+    from autocut.core.resolve_export import jobs_dir
+    return jobs_dir(settings) / "chapters_latest.json"
+
+
+def publish_latest(settings: dict, body: str, source: str, file: Path | str | None) -> None:
+    """Останні таймкоди — для бота: він помічає новий файл і надсилає їх у Telegram (і після «Лише таймкоди»)."""
+    import json
+    import time
+    if not body:
+        return
+    try:
+        latest_path(settings).write_text(json.dumps({"time": time.time(), "source": source, "text": body,
+                                                     "file": str(file or "")}, ensure_ascii=False, indent=2),
+                                         encoding="utf-8")
+    except OSError:
+        pass
+
+
+def read_latest(settings: dict) -> dict | None:
+    import json
+    try:
+        return json.loads(latest_path(settings).read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return None
+
+
 def from_job(job: dict) -> str:
     """Текст таймкодів з job.json (і для старих нарізок, якщо в них є бої)."""
     if job.get("chapters"):

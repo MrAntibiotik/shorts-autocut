@@ -156,6 +156,8 @@ class Job:
             from autocut.main.chapters import write as write_chapters
             self.result["chapters"] = write_chapters(self.out, recs)
             if self.result["chapters"]:
+                from autocut.main.chapters import FILE_NAME, publish_latest
+                publish_latest(self.settings, self.result["chapters"], self.out.name, self.out / FILE_NAME)
                 log.info("Таймкоди для YouTube (%s):\n%s", self.out.name, self.result["chapters"])
         except Exception as e:  # noqa: BLE001
             log.warning("Таймкоди для YouTube не вийшли: %s", e)
@@ -215,6 +217,8 @@ class Job:
         """Лише таймкоди: файл «Таймкоди — <запис>.txt» у папці нарізок мого каналу, без нарізки й job.json."""
         from autocut.main.chapters import write_named
         path, body = write_named(self.out.parent, [Path(r["path"]) for r in recs], recs)
+        from autocut.main.chapters import publish_latest
+        publish_latest(self.settings, body, Path(recs[0]["path"]).stem if recs else "стрім", path)
         try:
             self.out.rmdir()                       # порожня папка завдання не потрібна
         except OSError:

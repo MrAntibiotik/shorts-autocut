@@ -50,9 +50,20 @@ class ChaptersTest(unittest.TestCase):
             with mock.patch.object(tb, "save_cfg"):
                 bot = tb.Bot(st, {"token": "t", "owner_id": 42}, api=api)
                 bot.replays = None
-                self.assertTrue(bot.send_chapters())
-            sent = [p["text"] for m, p in api.calls if m == "sendMessage"]
-            self.assertIn("03:40 — Бій 1 — 3 567 шкоди · 700 засвіту", sent[-1])
+                self.assertTrue(bot.send_chapters())                       # з останньої нарізки
+                sent = [p for m, p in api.calls if m == "sendMessage"]
+                self.assertIn("<pre>00:00 — Початок\n03:40 — Бій 1 — 3 567 шкоди · 700 засвіту</pre>", sent[-1]["text"])
+                self.assertEqual(sent[-1]["parse_mode"], "HTML")            # блок копіюється одним натиском
+                # нові таймкоди (напр. «Лише таймкоди» у вікні) — бот сам надсилає, але не старі після запуску
+                bot.watch_chapters()
+                n = len(api.calls)
+                chapters.publish_latest(st, "00:00 — Початок\n05:00 — Бій 1 — 1 000 шкоди", "стрім", "")
+                bot.watch_chapters()
+                new = [p for m, p in api.calls[n:] if m == "sendMessage"]
+                self.assertEqual(len(new), 1)
+                self.assertIn("05:00 — Бій 1 — 1 000 шкоди", new[0]["text"])
+                bot.watch_chapters()
+                self.assertEqual(len([1 for m, p in api.calls[n:] if m == "sendMessage"]), 1)   # один раз
 
 
 if __name__ == "__main__":
