@@ -75,6 +75,18 @@ def write(job_dir: Path, recordings: list[dict]) -> str:
     return body
 
 
+def write_named(folder: Path, recordings: list[Path], recs: list[dict]) -> tuple[Path | None, str]:
+    """«🕘 Лише таймкоди»: файл «Таймкоди — <перший запис>.txt» у папці folder. (шлях, текст)."""
+    body = text(build(recs))
+    if not body:
+        return None, ""
+    Path(folder).mkdir(parents=True, exist_ok=True)
+    stem = Path(recordings[0]).stem if recordings else "стрім"
+    path = Path(folder) / f"Таймкоди — {stem}.txt"
+    path.write_text(body + "\n", encoding="utf-8-sig")
+    return path, body
+
+
 def from_job(job: dict) -> str:
     """Текст таймкодів з job.json (і для старих нарізок, якщо в них є бої)."""
     if job.get("chapters"):

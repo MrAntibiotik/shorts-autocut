@@ -67,6 +67,7 @@ class JobOptions:
     webcams: dict = field(default_factory=dict)  # {шлях запису: файл вебки або "" (без окремої вебки)}
     cta_y: float | None = None                  # висота центру заклику: частка висоти кадру (0 — верх, 1 — низ)
     separation: bool = True
+    chapters_only: bool = False                 # лише таймкоди для YouTube: розпізнати бої, без звуку й рендеру
 
 
 @dataclass
@@ -124,13 +125,16 @@ class Job:
         self.work.mkdir(parents=True, exist_ok=True)
         if not self.opts.separation:
             self.settings["separation"]["enabled"] = False
-        write_status(self.settings, status="running", job_id=self.job_id, job_dir=str(self.out),
-                     started=int(time.time()), stage="старт", percent=0, message="")
+        if not self.opts.chapters_only:   # лише таймкоди — стан обробки (бот, DaVinci) не чіпаємо
+            write_status(self.settings, status="running", job_id=self.job_id, job_dir=str(self.out),
+                         started=int(time.time()), stage="старт", percent=0, message="")
         t0 = time.time()
         recs = []
         n = len(self.opts.recordings)
         for i, rec in enumerate(self.opts.recordings):
             recs.append(self._process_recording(Path(rec), i, n))
+        if self.opts.chapters_only:
+            return self._chapters_only(recs, t0)
         total = sum(len(r["shorts"]) for r in recs)
         self.result = {
             "status": "done", "job_id": self.job_id, "job_dir": str(self.out),
@@ -207,6 +211,19 @@ class Job:
                         "Перевірте extra\\setup_speech_ai.bat", type(e).__name__, e)
             return None
 
+    def _chapters_only(self, recs: list[dict], t0: float) -> dict:
+        """Лише таймкоди: файл «Таймкоди — <запис>.txt» у папці нарізок мого каналу, без нарізки й job.json."""
+        from autocut.main.chapters import write_named
+        path, body = write_named(self.out.parent, [Path(r["path"]) for r in recs], recs)
+        try:
+            self.out.rmdir()                       # порожня папка завдання не потрібна
+        except OSError:
+            pass
+        log.info("Таймкоди для YouTube за %s%s", fmt_time(time.time() - t0, 0),
+                 f":\n{body}\nФайл: {path}" if body else ": боїв не знайдено")
+        return {"status": "done", "chapters_only": True, "chapters": body, "chapters_file": str(path or ""),
+                "recordings": recs, "job_dir": "", "elapsed_s": round(time.time() - t0, 1)}
+
     # ------------------------------------------------------------------ один запис
     def _process_recording(self, path: Path, idx: int, n: int) -> dict:
         st, prof, opts = self.settings, self.profile, self.opts
@@ -225,7 +242,8 @@ class Job:
 
         def stage(name, a, b):
             P.set_stage(f"[{idx + 1}/{n}] {name}", base + span * a, span * (b - a))
-            write_status(st, stage=name, percent=int(100 * (base + span * a)))
+            if not opts.chapters_only:
+                write_status(st, stage=name, percent=int(100 * (base + span * a)))
 
         stage("Аналіз запису", 0.0, 0.01)
         info = probe(st, path)
@@ -244,6 +262,8 @@ class Job:
                 log.warning("[УВАГА] Файл вебки не знайдено: %s — камера з кадру запису", chosen)
         else:
             wpath = find_webcam_file(st, path)
+        if opts.chapters_only:
+            wpath = None                           # для таймкодів вебка не потрібна (і синхронізацію не рахуємо)
         if wpath:
             winfo = probe(st, wpath)
             off, how = webcam_offset(st, info, winfo)
@@ -263,6 +283,9 @@ class Job:
             stage("Розпізнавання екрану (лічильники, повідомлення про шкоду, таймер)", 0.01, 0.45)
             from autocut.core.vision_detector import detect
             vision_events, battles, _ = detect(st, prof, info, start, end, progress=P.sub(0, 1))
+        if opts.chapters_only:                     # «🕘 Лише таймкоди»: бої знайдено — далі не йдемо
+            stage("Звіт і маркери", 0.99, 1.0)
+            return {"path": str(path), "duration": info.duration, "battles": chapters_brief(battles), "shorts": []}
 
         # ---- звук
         stage("Підготовка звуку (розділення голос/гра)", 0.45, 0.62)

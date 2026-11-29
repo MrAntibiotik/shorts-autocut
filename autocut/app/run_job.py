@@ -87,7 +87,13 @@ class QueueHandler(logging.Handler):
 def run_job_thread(settings, opts: JobOptions, q: queue.Queue, cancel: threading.Event):
     info = {"stage": "", "percent": 0}
     hb = Heartbeat(settings, info)
-    hb.start()
+    if opts.chapters_only:                 # лише таймкоди — стан обробки для бота й DaVinci не чіпаємо
+        hb.stop = True
+        def write_status(*a, **k):  # noqa: E306
+            return None
+    else:
+        from autocut.core.resolve_export import write_status
+        hb.start()
 
     def cb(stage, frac):
         info["stage"], info["percent"] = stage, int(frac * 100)
@@ -538,8 +544,15 @@ def gui(settings, log_file: Path):
                         append("— Таймкоди для YouTube (кнопка «📋 Копіювати таймкоди» внизу):")
                         append(data["chapters"])
                     total_lbl.config(text=f"Готово за {fmt_time(time.time() - t_start[0], 0)}")
-                    stage_lbl.config(text=f"✓ Готово! Шортсів: {total}.\nПоверніться в DaVinci і натисніть "
-                                          "Workspace → Scripts → Shorts Autocut ще раз — таймлайни зберуться.")
+                    if data.get("chapters_only"):
+                        set_status("Таймкоди готові" if data.get("chapters") else "Боїв не знайдено",
+                                   "ok" if data.get("chapters") else "warn")
+                        stage_lbl.config(text=("✓ Таймкоди готові — «📋 Копіювати таймкоди» внизу.\n"
+                                               f"Файл: {data.get('chapters_file')}") if data.get("chapters") else
+                                         "Боїв на записі не знайдено — таймкодів немає.")
+                    else:
+                        stage_lbl.config(text=f"✓ Готово! Шортсів: {total}.\nПоверніться в DaVinci і натисніть "
+                                              "Workspace → Scripts → Shorts Autocut ще раз — таймлайни зберуться.")
                     finish()
                 elif kind in ("error", "cancelled"):
                     if board[0] is not None:
@@ -574,9 +587,12 @@ def gui(settings, log_file: Path):
                 chap_btn.config(text="✓ Скопійовано — вставте в опис відео на YouTube")
             chap_btn = tk.Button(pbtns, text="📋 Копіювати таймкоди", command=copy_chapters)
             chap_btn.pack(side="left", padx=10)
+            if result.get("chapters_file"):
+                tk.Button(pbtns, text="📄 Відкрити файл", command=lambda: open_folder(result["chapters_file"])
+                          ).pack(side="left")
         tk.Button(pbtns, text="Закрити", command=root.destroy).pack(side="right", padx=10)
 
-    def start():
+    def start(only_chapters: bool = False):
         recs = [r for r, _, _m in recs_prof]
         if not recs:
             messagebox.showwarning("Немає запису", "Додайте хоча б один файл запису.")
@@ -585,7 +601,7 @@ def gui(settings, log_file: Path):
         if missing:
             messagebox.showerror("Файл не знайдено", "\n".join(missing))
             return
-        if v_sai.get():
+        if v_sai.get() and not only_chapters:
             from autocut.core.speech_ai import available
             ok, why = available()
             if not ok:
@@ -606,7 +622,7 @@ def gui(settings, log_file: Path):
                                          creationflags=subprocess.CREATE_NEW_CONSOLE)  # type: ignore[attr-defined]
                     return
                 v_sai.set(False)
-        if not v_sep.get() and (v_sai.get() or v_subs.get()):
+        if not only_chapters and not v_sep.get() and (v_sai.get() or v_subs.get()):
             if not messagebox.askyesno(
                     "Субтитри без відділення голосу",
                     "Вимкнено «Відділяти голос від гри» — субтитри розпізнаватимуться з міксу разом зі "
@@ -646,7 +662,7 @@ def gui(settings, log_file: Path):
                           modes={str(Path(r)): m for r, _, m in recs_prof if m},
                           zones={str(Path(r)): rec_zones[str(Path(r))] for r, _, _m in recs_prof
                                  if rec_zones.get(str(Path(r)))},
-                          webcams={k: v for k, v in rec_cams.items()})
+                          webcams={k: v for k, v in rec_cams.items()}, chapters_only=only_chapters)
         nb.pack_forget()
         btns.pack_forget()
         board[0] = theme.StageBoard([str(r) for r in recs])
@@ -667,6 +683,9 @@ def gui(settings, log_file: Path):
 
     tk.Button(btns, text="Почати", font=("Segoe UI", 11, "bold"), bg="#3a7d44", fg="white", width=16,
               command=start).pack(side="right", padx=10)
+    # лише таймкоди для YouTube: розпізнати бої на записі — без звуку, моментів і рендеру (швидше)
+    tk.Button(btns, text="🕘 Лише таймкоди", width=16,
+              command=lambda: start(only_chapters=True)).pack(side="right", padx=(0, 10))
     tk.Button(btns, text="Закрити", width=12, command=root.destroy).pack(side="right")
 
     # версія програми і відкат на збережену (backups\)
