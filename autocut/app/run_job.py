@@ -523,6 +523,8 @@ def gui(settings, log_file: Path):
                 kind, data = q.get_nowait()
                 if kind == "log":
                     append(data)
+                elif kind == "botbtn":
+                    bot_btn.config(text="🤖 Перезапустити Telegram-бота", state="normal")
                 elif kind == "progress":
                     stage, frac = data
                     stage_lbl.config(text="▶ " + stage)
@@ -744,6 +746,28 @@ def gui(settings, log_file: Path):
     root.bind_all("<Key>", on_key, add="+")
     stop_btn = tk.Button(pbtns, text="Зупинити", command=stop)
     stop_btn.pack(side="right", padx=10)
+
+    # Telegram-бот під час обробки: вкладки сховані — тож перезапуск бота тут (обробку не перериває)
+    def restart_bot():
+        bot_btn.config(text="⏳ Перезапускаю бота…", state="disabled")
+
+        def work():
+            try:
+                from autocut.bot.setup_telegram import bot_running, start_bot
+                start_bot()
+                for _ in range(40):
+                    time.sleep(0.25)
+                    if bot_running():
+                        break
+                ok = bot_running()
+                q.put(("log", "🤖 Telegram-бот перезапущено — натисніть кнопку в боті" if ok else
+                       "[ПОМИЛКА] Telegram-бот не запустився — див. C:\\ShortsTool\\work\\logs\\telegram_bot*.log"))
+            except Exception as e:  # noqa: BLE001
+                q.put(("log", f"[ПОМИЛКА] Перезапуск Telegram-бота: {e}"))
+            q.put(("botbtn", None))                   # кнопку повертає головний потік (poll)
+        threading.Thread(target=work, daemon=True).start()
+    bot_btn = tk.Button(pbtns, text="🤖 Перезапустити Telegram-бота", command=restart_bot)
+    bot_btn.pack(side="right")
 
     def on_close():
         if prog.winfo_ismapped() and not result and not cancel.is_set() and stop_btn.winfo_ismapped():
