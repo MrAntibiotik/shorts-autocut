@@ -240,6 +240,33 @@ class ReplaysBotTest(unittest.TestCase):
             self.rb.on_document({"document": {"file_name": name, "file_id": "F1", "file_size": len(data)}}, by=by)
         return uo
 
+    def test_document_again_offers_redo(self):
+        self.rb.start = lambda manual: "ok"
+        good = make_replay(self.d / "g.bin").read_bytes()
+        self._doc(good)
+        self._doc(good)
+        self.assertIn("уже в черзі", self.bot.sent[-1][0])           # ще не записаний — просто в черзі
+        rp = self.d / "replays" / "good.wotreplay"
+        video = self.d / "rec.mp4"
+        video.write_bytes(b"x")
+        rp.with_suffix(".recorded").write_text(str(video), encoding="utf-8")
+        self._doc(good)
+        text, markup = self.bot.sent[-1][:2]
+        self.assertIn("уже записаний", text)
+        cbs = [b["callback_data"] for b in buttons(markup)]
+        self.assertEqual([c.split(":")[0] for c in cbs], ["F|recut", "F|rerec"])
+        got = []
+        self.rb._retry_work = lambda st, cut_only: got.append(cut_only)
+        self.assertEqual(self.rb.on_callback({"message": {"message_id": 5}}, cbs[0][2:]), "✂ Нарізаю заново")
+        self.rb.thread.join(2)
+        self.assertEqual(got, [[rp]])
+        self.assertTrue(rp.with_suffix(".recorded").exists())
+        self.assertEqual(self.rb.on_callback({"message": {"message_id": 6}}, cbs[1][2:]), "🎥 Записую заново")
+        self.rb.thread.join(2)
+        self.assertEqual(got[-1], [])
+        self.assertFalse(rp.with_suffix(".recorded").exists())           # запис — знову в черзі
+        self.assertEqual(self.rb.on_callback({"message": {}}, "recut:99"), "Кнопка застаріла — надішліть реплей ще раз")
+
     def test_document_from_admin(self):
         self.rb.start = lambda manual: "ok"
         good = make_replay(self.d / "g.bin").read_bytes()

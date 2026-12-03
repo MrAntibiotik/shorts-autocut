@@ -285,6 +285,9 @@ class ReplaysBot:
         elif kind == "again":                    # «🔁» — повторити один (номер) або всі («*»)
             self.bot.delete_msg(msg.get("message_id"))
             return self.retry_problems(val)
+        elif kind in ("recut", "rerec"):         # реплей надіслали вдруге — «✂ Нарізати / 🎥 Записати заново»
+            self.bot.delete_msg(msg.get("message_id"))
+            return self.redo_replay(kind, val)
         elif kind == "retry":                    # «🔁 Перезапустити запис» під помилкою чи «завис»
             self.bot.delete_msg(msg.get("message_id"))
             return self.restart(val)
@@ -360,7 +363,7 @@ class ReplaysBot:
             for ext in (".recorded", ".failed", ".json", ".part"):
                 target.with_suffix(ext).unlink(missing_ok=True)
         if target.exists():
-            self.bot.send(f"«{name}» уже є в черзі або записаний.")
+            self.offer_redo(target, name)
             return True
         tmp = replays_dir / f"{stem}.part"
         tmp.write_bytes(data)
@@ -596,6 +599,49 @@ class ReplaysBot:
                 rows.append([{"text": f"🔁 {i + 1}. {name}"[:60], "callback_data": f"F|again:{i}"}])
         lines += ["", "Повтор: не записані — запис знову; запис є, шортса немає — лише нарізка (без гри)."]
         self.bot.send("\n".join(lines), {"inline_keyboard": rows})
+
+    def offer_redo(self, rp: Path, name: str) -> None:
+        """Реплей уже був: у черзі — так і кажемо; записаний — пропонуємо нарізати / записати заново."""
+        marker = rp.with_suffix(".recorded")
+        if not marker.exists() and not rp.with_suffix(".failed").exists():
+            self.bot.send(f"«{name}» уже в черзі на запис.")
+            return
+        self.redo = getattr(self, "redo", {}) or {}
+        key = str(len(self.redo) + 1)                       # коротко: callback_data у Telegram — до 64 байтів
+        self.redo[key] = rp.stem
+        row = []
+        video = Path(marker.read_text(encoding="utf-8").strip()) if marker.exists() else None
+        if video and video.exists():
+            row.append({"text": "✂ Нарізати заново", "callback_data": f"F|recut:{key}"})
+        row.append({"text": "🎥 Записати заново", "callback_data": f"F|rerec:{key}"})
+        self.bot.send(f"«{name}» уже записаний. Зробити шортс ще раз?\n"
+                      + ("✂ Нарізати заново — з готового запису, гра не потрібна (швидко).\n" if len(row) > 1 else "")
+                      + "🎥 Записати заново — гра відтворить бій ще раз.", {"inline_keyboard": [row]})
+
+    def redo_replay(self, kind: str, key: str) -> str:
+        stem = (getattr(self, "redo", {}) or {}).get(key)
+        if not stem:
+            return "Кнопка застаріла — надішліть реплей ще раз"
+        st = self.state()
+        rp = Path(st["replays_dir"]) / f"{stem}.wotreplay"
+        if not rp.exists():
+            return "Реплею вже немає в папці — надішліть його ще раз"
+        if (self.thread and self.thread.is_alive()) or busy(Path(st["replays_dir"]), own_running=False):
+            return "⏺ Зараз іде запис — натисніть ще раз, коли закінчиться"
+        if kind == "recut":
+            items = [{"rp": rp, "kind": "uncut"}]
+        else:
+            rp.with_suffix(".recorded").unlink(missing_ok=True)
+            items = [{"rp": rp, "kind": "failed"}]
+        from autocut.eu.replay_job import prepare_retry
+        cut_only = prepare_retry(items)
+        self.cancel = threading.Event()
+        self.last_beat, self.stall_warned = time.time(), False
+        self.user_stopped = False
+        self.hold_until = 0.0
+        self.thread = threading.Thread(target=self._retry_work, args=(st, cut_only), daemon=True, name="replays-redo")
+        self.thread.start()
+        return "✂ Нарізаю заново" if cut_only else "🎥 Записую заново"
 
     def retry_problems(self, val: str) -> str:
         from autocut.eu.replay_job import prepare_retry, problem_replays
