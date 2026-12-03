@@ -1183,7 +1183,7 @@ class Bot:
         self.send(f"✅ {name}: {ROLE_NAMES[role]}.")
         with self.as_chat(uid):                      # новій людині — меню, картка й шортси на перевірці
             self.send(f"✅ Вам відкрито доступ: {ROLE_NAMES[role]}." + (
-                "\nПід шортсами — «✅ Підходить» / «🗑 Видалити»." if role == "admin" else
+                "\nПід шортсами — «✅ Підходить» / «🗑 Видалити».\nМожна надсилати файли реплеїв .wotreplay — з них будуть шортси для EU-каналу." if role == "admin" else
                 "\nВи бачите шортси й статус; рішення приймає власник."), ttl=TTL_BUTTONS)
             self.cmd_shorts()
             self.update_card(force=True, bottom=True)
@@ -1197,12 +1197,13 @@ class Bot:
             self.delete_msg(m.get("message_id"))
             self.send("👁 У вас доступ лише на перегляд: шортси й статус. Рішення приймає власник.")
             return
-        if role != "owner" and (cmd0 in OWNER_CMDS or m.get("document")):
+        if role != "owner" and cmd0 in OWNER_CMDS:
             self.delete_msg(m.get("message_id"))
-            self.send("Це може лише власник бота (оновлення програми, EU-реплеї, доступ).")
+            self.send("Це може лише власник бота (оновлення програми, налаштування EU-реплеїв, доступ).")
             return
-        if m.get("document") and self.replays is not None:   # надісланий файл реплею
-            self.replays.on_document(m)
+        if m.get("document") and self.replays is not None:   # файл реплею — від власника або адміна
+            by = "" if role == "owner" else display_name(m.get("from") or {})
+            self.replays.on_document(m, by=by)
             return
         if (self.replays is not None and self.replays.awaiting and text and not text.startswith("/")
                 and text not in self.MENU_CMDS):             # число для порогу шкоди / засвіту

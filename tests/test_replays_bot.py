@@ -37,10 +37,23 @@ class FakeBot:
         self.api = FakeApi()
         self.owner = 1
         self.sent = []
+        self.cur = None
 
     def send(self, text, markup=None, ttl="auto", silent=False):
-        self.sent.append((text, markup))
+        self.sent.append((text, markup, self.cur))
         return {"message_id": 99}
+
+    def as_chat(self, cid):
+        import contextlib
+
+        @contextlib.contextmanager
+        def ctx():
+            prev, self.cur = self.cur, cid
+            try:
+                yield
+            finally:
+                self.cur = prev
+        return ctx()
 
     def delete_msg(self, mid):
         self.api.calls.append(("deleteMessage", {"message_id": mid}))
@@ -72,7 +85,7 @@ class ReplaysBotTest(unittest.TestCase):
 
     def test_menu_and_filter_buttons(self):
         self.rb.show()
-        text, markup = self.bot.sent[-1]
+        text, markup = self.bot.sent[-1][:2]
         self.assertIn("рівень 8, 9, 10", text)   # типовий фільтр
         self.assertIn("версія: 1.26 (вибрано)", text)
         url = next(b["url"] for b in buttons(markup) if "url" in b)
@@ -124,7 +137,7 @@ class ReplaysBotTest(unittest.TestCase):
         replay_state.save(self.settings, {**replay_state.load(self.settings), "game_dir": str(self.d / "nogame"),
                                           "version": ""})
         self.rb.show()
-        text, markup = self.bot.sent[-1]
+        text, markup = self.bot.sent[-1][:2]
         newest = max((o["value"] for o in replays_bot.load_filters()["version"]),
                      key=lambda v: tuple(map(int, v.split("."))))
         self.assertIn(f"версія: {newest} (найновіша)", text)
@@ -153,7 +166,7 @@ class ReplaysBotTest(unittest.TestCase):
         with mock.patch.object(replay_site, "fetch_list", return_value=items) as fl:
             self.rb.on_callback({"message": {"message_id": 5, "text": "🎮 Реплеї"}}, "list:1")
         self.assertEqual(fl.call_args[0][1], 1)
-        text, markup = self.bot.sent[-1]
+        text, markup = self.bot.sent[-1][:2]
         self.assertIn("сторінка 1", text)
         self.assertIn("сховано слабших за пороги: 1", text)          # 2568 шкоди < 5000
         self.assertIn("1. SMV CC-56 · Province · 💥5 164", text)
@@ -176,7 +189,7 @@ class ReplaysBotTest(unittest.TestCase):
     def test_default_is_newest_site_version_with_game_warning(self):
         replay_state.save(self.settings, {**replay_state.load(self.settings), "version": ""})   # авто
         self.rb.show()
-        text, markup = self.bot.sent[-1]
+        text, markup = self.bot.sent[-1][:2]
         newest = max((o["value"] for o in replays_bot.load_filters()["version"]),
                      key=lambda v: tuple(map(int, v.split("."))))
         self.assertIn(f"версія: {newest} (найновіша)", text)            # не версія гри (1.26)
@@ -222,10 +235,23 @@ class ReplaysBotTest(unittest.TestCase):
                          [5500, 5500, 5500, 7000, 5500, 0])
         self.assertEqual([P("abc"), P("99999"), P("5.5")], [None, None, None])
 
-    def _doc(self, data: bytes, name="good.wotreplay"):
+    def _doc(self, data: bytes, name="good.wotreplay", by=""):
         with mock.patch.object(replays_bot.urllib.request, "urlopen", return_value=io.BytesIO(data)) as uo:
-            self.rb.on_document({"document": {"file_name": name, "file_id": "F1", "file_size": len(data)}})
+            self.rb.on_document({"document": {"file_name": name, "file_id": "F1", "file_size": len(data)}}, by=by)
         return uo
+
+    def test_document_from_admin(self):
+        self.rb.start = lambda manual: "ok"
+        good = make_replay(self.d / "g.bin").read_bytes()
+        self.bot.cur = 555                                          # чат адміна
+        self._doc(good, by="Петро")
+        self.assertTrue((self.d / "replays" / "good.wotreplay").exists())
+        admin = [t for t, _, c in self.bot.sent if c == 555]
+        owner = [t for t, _, c in self.bot.sent if c == 1]
+        self.assertTrue(any("прийнято" in t for t in admin))
+        self.assertTrue(any("від адміна Петро" in t for t in owner))
+        self.assertTrue(any("Leopard1" in t for t in owner))          # картка етапів — власнику
+        self.assertFalse(any("Leopard1" in t for t in admin))
 
     def test_document_accepted_and_rejected(self):
         self.rb.start = lambda manual: "ok"          # запис тут не потрібен
@@ -443,7 +469,7 @@ class ReplaysBotTest(unittest.TestCase):
         cards = Cards(self.bot)
         cards.create("err", parse(rp))
         cards.stage(rp, "rec", "err", "Гру закрито посеред бою (на 1:46 з ~12:25) — запис перервано")
-        text, markup = self.bot.sent[-1]
+        text, markup = self.bot.sent[-1][:2]
         self.assertIn("Гру закрито посеред бою", text)
         self.assertEqual([b["callback_data"] for b in buttons(markup)], ["F|retry:err", "F|skip:err"])
         started = []
@@ -469,7 +495,7 @@ class ReplaysBotTest(unittest.TestCase):
         try:
             self.rb.last_beat = time.time() - 600                         # 10 хв без ознак життя
             self.rb.watchdog()
-            text, markup = self.bot.sent[-1]
+            text, markup = self.bot.sent[-1][:2]
             self.assertIn("завис", text)
             self.assertIn("F|retry:", [b["callback_data"] for b in buttons(markup)])
             n = len(self.bot.sent)
@@ -540,7 +566,7 @@ class ReplaysBotTest(unittest.TestCase):
         datas = [b.get("callback_data") for b in buttons(self.bot.sent[-1][1])]
         self.assertIn("F|probs", datas)                                      # «♻ Не вдалися (3)»
         self.rb.on_callback({"message": {}}, "probs")
-        text, markup = self.bot.sent[-1]
+        text, markup = self.bot.sent[-1][:2]
         self.assertIn("Реплеї без шортса: 3", text)
         self.assertIn("F|again:*", [b["callback_data"] for b in buttons(markup)])
         calls = []

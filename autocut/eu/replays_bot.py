@@ -320,7 +320,8 @@ class ReplaysBot:
         return True
 
     # -------------------------------------------------------------- файли реплеїв
-    def on_document(self, m: dict) -> None:
+    def on_document(self, m: dict, by: str = "") -> None:
+        """Файл реплею в чаті. by — ім'я адміна, якщо надіслав не власник (картка й запис — у чаті власника)."""
         doc = m.get("document") or {}
         name = str(doc.get("file_name") or "replay.wotreplay")
         if not name.lower().endswith(".wotreplay"):
@@ -334,9 +335,15 @@ class ReplaysBot:
         url = self.bot.api.base.replace("/bot", "/file/bot", 1) + info_["file_path"]
         with urllib.request.urlopen(url, timeout=120) as r:  # noqa: S310 — адреса Telegram
             data = r.read()
-        self.accept(name, data)
+        self.accept(name, data, by=by)
 
-    def accept(self, name: str, data: bytes) -> bool:
+    def _owner_chat(self, by: str):
+        """Від адміна — картка етапів і кнопки запису йдуть власнику (адміну — коротке «прийнято»)."""
+        import contextlib
+        as_chat = getattr(self.bot, "as_chat", None)
+        return as_chat(self.bot.owner) if by and as_chat else contextlib.nullcontext()
+
+    def accept(self, name: str, data: bytes, by: str = "") -> bool:
         """Перевіряє реплей (версія, дограно, пороги) і кладе в чергу. True — прийнято."""
         st = self.state()
         replays_dir = Path(st["replays_dir"])
@@ -379,17 +386,22 @@ class ReplaysBot:
                  f"у черзі на запис, перед ним: {ahead}" if running and ahead > 0 else
                  "чекає, доки закінчиться запис іншого бою" if running else "")
         self.user_stopped = False            # новий реплей — знову можна автоматично
-        self.cards.create(stem, info, version=info.version, queue=queue)   # жива картка етапів
-        if st.get("instant", True):        # одразу: OBS → запис → нарізка → Poster
-            if not running:
-                self.start(manual=False)
-            return True
-        self.last_received = time.time()
-        idle = int(st.get("idle_min") or 0)
-        n = self.pending(st)
-        self.bot.send(f"У черзі на запис: {n}."
-                      + (f" Запис почнеться сам через {idle} хв без нових реплеїв." if idle else ""),
-                      {"inline_keyboard": [[{"text": f"🎬 Записати зібрані ({n})", "callback_data": "F|go"}]]})
+        if by:
+            self.bot.send(f"✅ «{name}» прийнято — у черзі на запис. Шортс прийде на перевірку, як завжди.")
+        with self._owner_chat(by):
+            if by:
+                self.bot.send(f"📥 Реплей від адміна {by}: «{name}».")
+            self.cards.create(stem, info, version=info.version, queue=queue)   # жива картка етапів
+            if st.get("instant", True):        # одразу: OBS → запис → нарізка → Poster
+                if not running:
+                    self.start(manual=False)
+                return True
+            self.last_received = time.time()
+            idle = int(st.get("idle_min") or 0)
+            n = self.pending(st)
+            self.bot.send(f"У черзі на запис: {n}."
+                          + (f" Запис почнеться сам через {idle} хв без нових реплеїв." if idle else ""),
+                          {"inline_keyboard": [[{"text": f"🎬 Записати зібрані ({n})", "callback_data": "F|go"}]]})
         return True
 
     # -------------------------------------------------------------- список боїв з сайту (на ваше натискання)
