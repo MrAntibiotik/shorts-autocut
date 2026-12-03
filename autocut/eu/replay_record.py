@@ -689,7 +689,8 @@ def click_player_view() -> bool:
         user32 = ctypes.windll.user32
         hwnd = _game_window()
         if hwnd:
-            user32.ShowWindow(hwnd, 9)               # SW_RESTORE
+            if user32.IsIconic(hwnd):                # лише згорнуте: SW_RESTORE з розгорнутого робить вікно
+                user32.ShowWindow(hwnd, 9)           # меншим за екран → гра не на весь кадр запису
             user32.SetForegroundWindow(hwnd)
             r = wintypes.RECT()
             user32.GetWindowRect(hwnd, ctypes.byref(r))
