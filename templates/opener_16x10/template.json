@@ -1,6 +1,8 @@
 {
   "name": "mr_antibiotik_opener_universal",
   "version": 2,
+  "look": "cinematic",
+  "_look": "cinematic — моменти як кадри з фільму (кінорамки, кольорова гама, сповільнення, трейлерна музика); hud — старий вигляд (HUD, REC, глітчі).",
   "canvas": {
     "width": 2560,
     "height": 1600,
@@ -34,7 +36,8 @@
     "music_volume": 0.9,
     "clip_volume": 1.0,
     "duck": true,
-    "loudness_lufs": -14
+    "loudness_lufs": -14,
+    "cinema_clip_volume": 0.7
   },
   "caption": {
     "enabled": false,

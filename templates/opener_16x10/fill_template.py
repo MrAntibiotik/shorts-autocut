@@ -2,6 +2,7 @@
 """
 Підставляє 3–6 моментів в універсальний opener-шаблон і рендерить ролик.
 Перший момент = HOOK, останній = ПІК (дроп музики + freeze), решта — звичайні.
+Вигляд — "look" у template.json: "cinematic" (як кадри з фільму, cinema.py; типово) або "hud" (старий: HUD, глітчі).
 Запуск:  python fill_template.py moments.json
 Потрібно: Python 3.9+, ffmpeg і ffprobe у PATH.
 """
@@ -89,6 +90,9 @@ def main():
     SC = f"scale={W}:{H}"
     OUTRO_VF = SC
     M, Lr, A = tpl["moments"], tpl["layers"], tpl["audio"]
+    CINE = tpl.get("look", "cinematic") == "cinematic"
+    if CINE:
+        import cinema
     moms = job["moments"]; n = len(moms)
     if not M["min"] <= n <= M["max"]: die(f"моментів має бути від {M['min']} до {M['max']}, а передано {n}")
 
@@ -118,7 +122,13 @@ def main():
         au = (f"[0:a]aresample=48000,aformat=channel_layouts=stereo,volume={vol},apad,atrim=duration={dur},asetpts=PTS-STARTPTS[a]"
               if has_audio(src) else f"anullsrc=r=48000:cl=stereo,atrim=duration={dur}[a]")
         seg = os.path.join(tmp, f"seg{k}.mkv"); print(f"Момент {k + 1}/{n} ({kind})…")
-        run(["-ss", str(m["start"]), "-t", str(dur - frz + 0.1), "-i", src, "-filter_complex", v + ";" + au,
+        src_len = dur - frz + 0.1
+        if CINE:                                # як кадр з фільму (cinema.py): гама, кінорамки, сповільнення
+            fc = cinema.segment_filter(kind, dur, frz, W, H, FPS, vol * A.get("cinema_clip_volume", 0.7), has_audio(src))
+            src_len = cinema.source_len(kind, dur, frz)
+        else:
+            fc = v + ";" + au
+        run(["-ss", str(m["start"]), "-t", str(src_len), "-i", src, "-filter_complex", fc,
              "-map", "[v]", "-map", "[a]", "-r", str(FPS)] + fast + ["-c:a", "pcm_s16le", seg], f"момент {k + 1}")
         segs.append(seg)
     seg = os.path.join(tmp, "seg_outro.mkv")
@@ -131,6 +141,21 @@ def main():
     segs.append(seg)
     lst = os.path.join(tmp, "list.txt")
     open(lst, "w", encoding="utf-8").write("".join(f"file '{p.replace(os.sep, '/')}'\n" for p in segs))
+
+    if CINE:                                    # 2) кіно: склеїти й накласти трейлерну музику (без HUD і глітчів)
+        mus = cinema.music(tl, o, float(tpl["outro"]["duration"]), os.path.join(tmp, "music.wav"))
+        out = job.get("output", "opener.mp4"); out = out if os.path.isabs(out) else os.path.join(mdir, out)
+        g = ["[0:v]format=yuv420p[vout]", f"[1:a]volume={A['music_volume']},apad[mus]", "[0:a]asplit=2[cl1][cl2]",
+             "[mus][cl2]sidechaincompress=threshold=0.05:ratio=3:attack=20:release=300[md]",
+             f"[md][cl1]amix=inputs=2:normalize=0:duration=first,loudnorm=I={A['loudness_lufs']}:TP=-1.5:LRA=11,"
+             "aresample=48000[aout]"]
+        print("Рендер…")
+        run(["-f", "concat", "-safe", "0", "-i", lst, "-i", mus, "-filter_complex", ";".join(g), "-map", "[vout]",
+             "-map", "[aout]", "-r", str(FPS), "-t", str(total)] + final_enc
+            + ["-c:a", "aac", "-b:a", "320k", "-movflags", "+faststart", out], "фінальний рендер")
+        shutil.rmtree(tmp, ignore_errors=True)
+        print("Готово:", out)
+        return
 
     # 2) фінальний прохід
     pre = Lr["hit_pre_frames"] / FPS

@@ -31,7 +31,7 @@ from pathlib import Path
 import numpy as np
 from PIL import Image, ImageChops, ImageDraw, ImageFilter, ImageFont
 
-STYLE_VERSION = 2                    # змінити, коли змінюється вигляд (кеш заставок перегенерується)
+STYLE_VERSION = 3                    # змінити, коли змінюється вигляд (кеш заставок перегенерується)
 HERE = Path(__file__).resolve().parent
 FONTS = HERE.parent / "opener_16x10" / "fonts"
 F_NICK = FONTS / "InterDisplay-Black.otf"
@@ -57,20 +57,23 @@ def ease_io(x):
     return x * x * (3 - 2 * x)
 
 
+def letterbox(w: int, h: int) -> int:
+    """Висота однієї кінорамки: 2.39:1 усередині кадру; на 21:9 і ширших — тонкі (6 %); у шортсі — 8 % висоти."""
+    if h > w:
+        return int(0.08 * h)
+    return int(min(max((h - w / 2.39) / 2, 0.06 * h), 0.17 * h))
+
+
 class Cinematic:
     def __init__(self, w: int, h: int, fps: int = 60, dur: float = BASE_DUR, nick: str = "MR_ANTIBIOTIK",
-                 tag: str = "WORLD OF TANKS", text: str = "", seed: int = 11):
+                 tag: str = "", text: str = "", seed: int = 11):
         self.w, self.h, self.fps, self.dur = w, h, fps, dur
         self.k = dur / BASE_DUR
         self.vertical = h > w
         self.s = min(w, h) / 1080
         rnd = random.Random(seed)
         # кінорамки: 2.39:1 усередині кадру; на 21:9 і ширших — тонкі; у шортсі — 8 % висоти
-        if self.vertical:
-            bar = 0.08 * h
-        else:
-            bar = min(max((h - w / 2.39) / 2, 0.06 * h), 0.17 * h)
-        self.bar = int(bar)
+        self.bar = letterbox(w, h)
         self.inner_h = h - 2 * self.bar
         self.cy = h / 2 - (0.02 * h if not self.vertical else 0.03 * h)
         # нік: ширина ≈ 58 % кадру (у шортсі 84 %), висота — не більше 22 % видимої частини
@@ -218,7 +221,7 @@ class Cinematic:
                 a = int((255 if i == 0 else 40 - i * 6) * ln)
                 d.rectangle([w / 2 - half - i * 2, base_y - i, w / 2 + half + i * 2, base_y + th + i], fill=YEL + (max(0, a),))
         sub = ease(self.p(t, "sub")) * (1 - out)
-        if sub > 0:
+        if sub > 0 and self.tag:
             tr = 0.9 - 0.4 * sub                                     # широкий трекінг, як у титрах
             self._spaced(d, self.tag, self.f_sub, tr, base_y + 30 * s + self.f_sub.size * 0.3, (230, 230, 225, int(230 * sub)))
         if self.f_text:
@@ -336,7 +339,7 @@ def probe(path: str, ffmpeg: str) -> tuple[int, int, int]:
 
 
 def render(w: int, h: int, out: Path, fps: int = 60, dur: float = BASE_DUR, nick: str = "MR_ANTIBIOTIK",
-           tag: str = "WORLD OF TANKS", text: str = "", ffmpeg: str = "auto", audio: bool = True, crf: int = 16,
+           tag: str = "", text: str = "", ffmpeg: str = "auto", audio: bool = True, crf: int = 16,
            fast: bool = False) -> Path:
     w, h = w // 2 * 2, h // 2 * 2
     ffmpeg = find_ffmpeg(ffmpeg)
@@ -389,7 +392,7 @@ def main() -> None:
     ap.add_argument("--fps", type=int, default=0)
     ap.add_argument("--dur", type=float, default=BASE_DUR, help="тривалість, с (3–8)")
     ap.add_argument("--nick", default="MR_ANTIBIOTIK")
-    ap.add_argument("--tag", default="WORLD OF TANKS")
+    ap.add_argument("--tag", default="", help="рядок під ніком (типово немає — лише нік)")
     ap.add_argument("--text", default="", help="напис під конкретне відео (необов'язково)")
     ap.add_argument("-o", "--out", default="")
     ap.add_argument("--ffmpeg", default="auto")
