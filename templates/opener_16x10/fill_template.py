@@ -81,6 +81,8 @@ def main():
     if job.get("canvas"):
         tpl["canvas"].update({k: int(v) for k, v in job["canvas"].items() if k in ("width", "height", "fps")})
     W, H, FPS = (tpl["canvas"][k] for k in ("width", "height", "fps"))
+    if tpl["outro"].get("style", "cinematic") != "cinematic":     # стара заставка — файл на 3 с
+        tpl["outro"]["duration"] = min(float(tpl["outro"]["duration"]), 3.0)
     KS = W / BASE_W
     CX = 0
     # кадр будь-якої пропорції (напр. 21:9 стріму) — шари шаблону (HUD, переходи, заставка) розтягуються на весь кадр
