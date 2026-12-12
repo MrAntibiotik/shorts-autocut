@@ -102,7 +102,10 @@ def main():
         kind = "hook" if k == 0 else ("peak" if k == n - 1 else "moment")
         d = M["hook"] if kind == "hook" else (M["peak"] if kind == "peak" else M["moment"])
         tl.append((kind, t, t + d)); t += d
-    o = t; total = o + tpl["outro"]["duration"]
+    o = t
+    if CINE:
+        tl, o = cinema.timeline(n)          # ритм трейлера: шматки коротшають до піку
+    total = o + tpl["outro"]["duration"]
     print(f"Моментів: {n} → opener {total:g} с")
 
     final_enc, fast = pick_encoder()

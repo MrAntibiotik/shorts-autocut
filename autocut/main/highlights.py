@@ -60,6 +60,17 @@ def wanted(b: dict, cfg: dict) -> bool:
 
 # ====================================================================== вибір шматків
 
+def opener_points(b: dict) -> list[tuple[float, float, str]]:
+    """(час, вага, тип) — для opener'а: тип потрібен, щоб пік був знищенням, а смерть не ставала хуком чи піком."""
+    pts = []
+    for e in b["events"]:
+        if e.type in (E.HIT, E.ASSIST, E.KILL, E.DEATH, E.DAMAGE_TAKEN) and e.extra.get("moment", True):
+            pts.append((e.t, max(0.3, float(e.extra.get("score", 1.0))), e.type))
+        elif e.type == E.VOICE and float(e.extra.get("intensity", 0)) >= 1.0:
+            pts.append((e.t, 0.5 * float(e.extra.get("intensity", 1.0)), e.type))
+    return sorted(pts)
+
+
 def _points(b: dict) -> list[tuple[float, float]]:
     """(час, вага) ключових моментів бою."""
     pts = []
@@ -331,7 +342,7 @@ def make_highlight(settings: dict, info, profile: dict, b: dict, webcam: dict | 
     if not ocfg.get("enabled"):
         note = "вимкнено в профілі (highlights → opener → enabled)"
     else:
-        starts = pick_moments(_points(b), segs, ocfg)
+        starts = pick_moments(opener_points(b), segs, ocfg)
         if not starts:
             note = f"яскравих моментів менше 3 (у бою знайдено {len(_points(b))})"
             log.info("    opener: %s — хайлайт без opener'а", note)

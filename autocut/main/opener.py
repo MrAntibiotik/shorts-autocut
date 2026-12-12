@@ -39,30 +39,46 @@ def to_highlight_time(t: float, segs: list[tuple[float, float]]) -> float | None
     return None
 
 
-def pick_moments(points: list[tuple[float, float]], segs: list[tuple[float, float]], cfg: dict,
+# серія: інші події в межах COMBO_S с від моменту додають половину своєї ваги (серія пострілів — захопливіше)
+COMBO_S = 3.0
+QUIET = ("death", "damage_taken")      # програшні моменти: лише всередині, з меншою вагою, ніколи хук чи пік
+
+
+def pick_moments(points: list[tuple], segs: list[tuple[float, float]], cfg: dict,
                  hook_s: float = 2.0, clip_s: float = 2.5) -> list[float]:
-    """Початки уривків у часі хайлайту (порядок = порядок в opener'і), або [] якщо моментів < 3."""
+    """Початки уривків у часі хайлайту (порядок = порядок в opener'і), або [] якщо моментів < 3.
+
+    points — (час, вага) або (час, вага, тип). Сила моменту = вага + ½ ваги подій поруч (серія).
+    Пік (останній) — найсильніше знищення, якщо воно не набагато слабше за найсильніший момент;
+    хук (перший) — найсильніший з решти; смерть і отримана шкода — лише між ними."""
     total = sum(b - a for a, b in segs)
     pre = float(cfg["pre_s"])
+    pts = [(p[0], p[1], p[2] if len(p) > 2 else "hit") for p in points]
     cands = []
-    for t, w in points:
+    for t, w, kind in pts:
         h = to_highlight_time(t, segs)
         if h is None:
             continue
         s = max(0.0, h - pre)
-        if s + clip_s <= total:
-            cands.append((w, t, s))
+        if s + clip_s > total:
+            continue
+        combo = sum(w2 for t2, w2, k2 in pts if 0 < abs(t2 - t) <= COMBO_S and k2 not in QUIET) * 0.5
+        power = (w + combo) * (0.5 if kind in QUIET else 1.0)
+        cands.append((power, t, s, kind))
     cands.sort(key=lambda c: -c[0])
-    chosen: list[tuple[float, float, float]] = []
+    chosen: list[tuple] = []
     for c in cands:
         if all(abs(c[1] - x[1]) >= float(cfg["min_gap_s"]) for x in chosen):
             chosen.append(c)
         if len(chosen) >= max(3, min(6, int(cfg["moments"]))):
             break
-    if len(chosen) < 3:
+    strong = [c for c in chosen if c[3] not in QUIET]
+    if len(chosen) < 3 or len(strong) < 2:
         return []
-    peak, hook = chosen[0], chosen[1]
-    middle = sorted(chosen[2:], key=lambda c: c[1])
+    kills = [c for c in strong if c[3] == "kill"]
+    peak = kills[0] if kills and kills[0][0] >= 0.6 * strong[0][0] else strong[0]
+    hook = next(c for c in strong if c is not peak)
+    middle = sorted((c for c in chosen if c is not peak and c is not hook), key=lambda c: c[1])
     return [hook[2]] + [m[2] for m in middle] + [peak[2]]
 
 
