@@ -18,8 +18,10 @@
     "zoom_moment": 0.1
   },
   "outro": {
+    "style": "cinematic",
     "file": "outro_16x10.mp4",
-    "duration": 3.0
+    "duration": 4.0,
+    "_опис": "style: cinematic — інтро з templates/intro, намальоване точно під кадр хайлайту (будь-який екран); flicker — стара заставка 2560×1600 (3 с, розтягується)."
   },
   "layers": {
     "hud": "hud_16x10.webm",

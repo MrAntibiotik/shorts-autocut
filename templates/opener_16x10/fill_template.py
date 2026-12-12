@@ -49,6 +49,21 @@ def _graph_opt():
 def run(cmd, what):
     if subprocess.run(["ffmpeg", "-y", "-hide_banner", "-loglevel", "error"] + cmd).returncode != 0: die(what)
 
+def cinematic_outro(tpl, W, H, FPS):
+    """Заставка в кінці opener'а — кінематографічне інтро (templates/intro), намальоване точно під кадр хайлайту
+    (будь-який екран: 16:10, 16:9, 21:9…), а не розтягнута 2560×1600. "outro": {"style": "flicker"} — стара заставка."""
+    if tpl["outro"].get("style", "cinematic") != "cinematic":
+        return None
+    try:
+        sys.path.insert(0, os.path.join(HERE, "..", "intro"))
+        import gen_intro
+        print(f"Заставка під кадр {W}×{H}…")
+        return str(gen_intro.cached_outro(W, H, FPS, float(tpl["outro"]["duration"]), ffmpeg=shutil.which("ffmpeg") or "auto"))
+    except Exception as e:  # noqa: BLE001 — заставка не має зупиняти хайлайт
+        print("Кінематографічна заставка не вдалась, ставлю звичайну:", e)
+        return None
+
+
 def main():
     for st in (sys.stdout, sys.stderr):        # Windows: вивід у cp1251 падає на «→» — пишемо UTF-8
         try:
@@ -105,7 +120,10 @@ def main():
              "-map", "[v]", "-map", "[a]", "-r", str(FPS)] + fast + ["-c:a", "pcm_s16le", seg], f"момент {k + 1}")
         segs.append(seg)
     seg = os.path.join(tmp, "seg_outro.mkv")
-    run(["-i", tpl["outro"]["file"], "-f", "lavfi", "-i", "anullsrc=r=48000:cl=stereo", "-filter_complex", f"[0:v]{OUTRO_VF},format=yuv420p[ov]",
+    outro_file = cinematic_outro(tpl, W, H, FPS) or tpl["outro"]["file"]
+    if outro_file != tpl["outro"]["file"]:
+        OUTRO_VF = "null"                       # уже точно під кадр — нічого не розтягуємо
+    run(["-i", outro_file, "-f", "lavfi", "-i", "anullsrc=r=48000:cl=stereo", "-filter_complex", f"[0:v]{OUTRO_VF},format=yuv420p[ov]",
          "-map", "[ov]", "-map", "1:a",
          "-t", str(tpl["outro"]["duration"]), "-r", str(FPS), "-pix_fmt", "yuv420p"] + fast + ["-c:a", "pcm_s16le", seg], "заставка")
     segs.append(seg)
@@ -148,7 +166,7 @@ def main():
                    f"x={c['x']}+50-{sl}:y={c['y']}+({c['h']}-text_h)/2:{en}"]
     g.append(f"[{last}]" + (",".join(dt) + "," if dt else "") + "format=yuv420p[vout]")
 
-    g.append(f"[4:a]volume={A['music_volume']}[mus]")
+    g.append(f"[4:a]volume={A['music_volume']},apad[mus]")      # заставка може бути довшою за трек
     g.append("[0:a]asplit=2[cl1][cl2]")
     g.append("[mus][cl2]sidechaincompress=threshold=0.04:ratio=5:attack=15:release=300[md]" if A["duck"]
              else "[cl2]anullsink;[mus]anull[md]")
