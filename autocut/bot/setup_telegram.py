@@ -22,7 +22,8 @@ sys.path.insert(0, str(ROOT / "tools"))
 from autocut.bot.telegram_bot import CFG_FILE, LOCK_PORT, TgApi, load_cfg, save_cfg  # noqa: E402
 from autocut.core.content import folder as content_folder  # noqa: E402
 
-STARTUP_LNK = Path(os.environ.get("APPDATA", "")) / "Microsoft/Windows/Start Menu/Programs/Startup/Shorts Telegram Bot.lnk"
+from autocut.bot import watchdog  # noqa: E402
+from autocut.bot.watchdog import STARTUP_LNK  # noqa: E402
 
 
 def yes(prompt: str, default: bool = True) -> bool:
@@ -37,6 +38,7 @@ def make_startup(on: bool) -> None:
         if STARTUP_LNK.exists():
             STARTUP_LNK.unlink()
             print("  Автозапуск вимкнено.")
+        watchdog.ensure(False)
         return
     pyw = ROOT / "venv" / "Scripts" / "pythonw.exe"
     ps = (f"$s=(New-Object -ComObject WScript.Shell).CreateShortcut('{STARTUP_LNK}');"
@@ -44,6 +46,8 @@ def make_startup(on: bool) -> None:
           f"$s.WorkingDirectory='{ROOT}';$s.Save()")
     subprocess.run(["powershell", "-NoProfile", "-Command", ps], check=False)
     print(f"  Автозапуск увімкнено: {STARTUP_LNK.name}")
+    if watchdog.ensure(True):
+        print(f"  Сторож: якщо бот зупиниться, Windows запустить його знову (перевірка раз на годину).")
 
 
 def ask_publish_dir(cfg: dict) -> None:
@@ -87,9 +91,9 @@ def stop_bot() -> None:
 
 def start_bot() -> None:
     stop_bot()                    # перезапуск — щоб підхопив новий токен
-    pyw = ROOT / "venv" / "Scripts" / ("pythonw.exe" if os.name == "nt" else "python")
-    subprocess.Popen([str(pyw), str(ROOT / "tools" / "telegram_bot.py")], cwd=str(ROOT),
-                     creationflags=0x08000000 if os.name == "nt" else 0)
+    watchdog.launch()             # окремий процес: закриття вікна програми чи DaVinci бота не зупиняє
+    if STARTUP_LNK.exists():
+        watchdog.ensure(True)
     print("  Бот запущено.")
 
 

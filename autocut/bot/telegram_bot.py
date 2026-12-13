@@ -856,10 +856,8 @@ class Bot:
                 self.lock.close()
         except Exception:
             pass
-        exe = Path(sys.executable)
-        pyw = exe.with_name("pythonw.exe") if exe.with_name("pythonw.exe").exists() else exe
-        subprocess.Popen([str(pyw), str(ROOT / "tools" / "telegram_bot.py"), "--delay", "3"], cwd=str(ROOT),
-                         creationflags=_NO_WINDOW)
+        from autocut.bot.watchdog import launch
+        launch("--delay", "3")                 # окремо від цього процесу (і вікна програми)
         os._exit(0)
 
     UPDATE_CHECK_S = 3600       # автоматично — не частіше ніж раз на годину (і після перезапуску теж)
@@ -1472,18 +1470,32 @@ def single_instance() -> socket.socket | None:
 
 
 def main() -> int:
+    watch = "--watchdog" in sys.argv          # запуск від сторожа (Планувальник, раз на годину)
+    if "--delay" in sys.argv:                 # перезапуск після оновлення: дати старому процесу завершитись
+        time.sleep(float(sys.argv[sys.argv.index("--delay") + 1]))
+    lock = single_instance()
+    if lock is None and watch:
+        return 0                              # бот працює — сторож мовчки виходить (без нового файлу журналу)
     settings = load_settings()
     setup_logging("telegram_bot", work_dir(settings) / "logs")
     cfg = load_cfg()
     if not cfg.get("token"):
         print("Бот не налаштований. Запустіть extra\\setup_telegram.bat.")
         return 1
-    if "--delay" in sys.argv:                 # перезапуск після оновлення: дати старому процесу завершитись
-        time.sleep(float(sys.argv[sys.argv.index("--delay") + 1]))
-    lock = single_instance()
     if lock is None:
         log.info("Бот уже запущено — другий не потрібен.")
         return 0
+    if watch:
+        log.warning("Бот не працював — знову запущено сторожем (Планувальник завдань)")
+
+    def ensure_watchdog():
+        try:
+            from autocut.bot import watchdog
+            if watchdog.STARTUP_LNK.exists() and not watchdog.installed():
+                watchdog.ensure(True)         # автозапуск увімкнено — сторож теж (і в старих установках)
+        except Exception as e:  # noqa: BLE001
+            log.warning("Сторож бота: %s", e)
+    threading.Thread(target=ensure_watchdog, daemon=True).start()
 
     def control():
         # команда «stop» від extra\setup_telegram.bat (новий токен) — завершити бота

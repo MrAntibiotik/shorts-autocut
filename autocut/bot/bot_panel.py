@@ -64,6 +64,8 @@ def build_bot_tab(parent: tk.Misc, settings: dict) -> tk.Frame:
         f.after(1500, refresh)
 
     def do_stop():
+        from autocut.bot import watchdog
+        watchdog.ensure(False)              # зупинили самі — сторож не має запускати знову (до «▶ Запустити»)
         stop_bot()
         f.after(800, refresh)
 
