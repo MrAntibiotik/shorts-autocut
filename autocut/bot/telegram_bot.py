@@ -337,6 +337,8 @@ class Bot:
         self.access = Access(cfg, lambda: save_cfg(self.cfg), lambda: self.owner)
         self._card_last = ("", 0.0)            # (текст картки, коли рахували)
         self._card_bottom = False              # картку треба перенести вниз (під нові шортси)
+        from autocut.main.batch import BatchRunner
+        self.batch = BatchRunner(settings, notify=self._batch_notify)   # «✂ Нарізати необроблені стріми»
         try:
             from autocut.eu.replays_bot import ReplaysBot
             self.replays = ReplaysBot(self)       # «🎮 Реплеї»: фільтр wot-record, файли реплеїв, запис
@@ -387,6 +389,7 @@ class Bot:
                  "✅ Схвалені (до публікації)": "/kept", "📁 Усі нарізки": "/all", "🔄 Оновити програму": "/update",
                  "🧹 Очистити чат": "/clear", "🗑 Видалені — відновити": "/deleted", "🇬🇧 EU: реплеї → шортси": "/replays",
                  "👥 Доступ: адміністратори й перегляд": "/users", "🕘 Таймкоди стріму для YouTube": "/chapters",
+                 "✂ Нарізати необроблені стріми": "/cutall",
                  # старі підписи (меню до оновлення) — теж працюють
                  "📋 Шортси": "/shorts", "⏳ Статус": "/status", "📤 До публікації": "/kept",
                  "📁 Усі результати": "/all", "🔄 Оновлення": "/update", "🗑 Видалені": "/deleted", "🎮 Реплеї": "/replays"}
@@ -399,7 +402,8 @@ class Bot:
         r = self.role()
         if r == "owner":
             return {**self.MENU, "keyboard": self.MENU["keyboard"] + [[{"text": "🕘 Таймкоди стріму для YouTube"},
-                                                                         {"text": "👥 Доступ: адміністратори й перегляд"}]]}
+                                                                         {"text": "👥 Доступ: адміністратори й перегляд"}],
+                                                                        [{"text": "✂ Нарізати необроблені стріми"}]]}
         return self.MENU if r in CONTROL else self.VIEW_MENU
 
     def delete_msg(self, mid) -> None:
@@ -923,6 +927,8 @@ class Bot:
             "🇬🇧 EU: реплеї → шортси — шортси для EU-каналу з чужих реплеїв: фільтр, підбірка, запис "
             "(файл .wotreplay можна просто надіслати сюди). Вони йдуть лише в чергу EU-каналу Poster\n"
             "🧹 Очистити чат — прибрати повідомлення бота\n"
+            "✂ Нарізати необроблені стріми — (лише власник) усі записи з папки стрімів, яких ще немає в нарізках, "
+            "по одному, з налаштуваннями, як востаннє у вікні програми\n"
             "/users — хто має доступ до бота (людина пише /start — вам приходить запит: 🛠 адмін або 👁 перегляд)\n\n"
             "Під шортсом: ▶ 480p — легкий перегляд, 📱 оригінал (якщо до 50 МБ), "
             "✅ Підходить — перенести MP4 (і субтитри) в папку публікації, ↩ Повернути — назад, "
@@ -931,7 +937,7 @@ class Bot:
     # -------------------------------------------------------------- кнопки
     TOASTS = {"X": "🧹 Готово", "R": "♻ Відновлено", "H": "🎬 Роблю хайлайт — пришлю, коли буде готовий", "P": "🎬 Роблю хайлайт з цього запису", "k": "✅ Підходить — перенесено в папку публікації", "u": "↩ Повернуто на перевірку",
               "D": "🗑 Видалено. Повернути — кнопка «🗑 Видалені — відновити» в меню", "n": "✅ Цей шортс уже в папці публікації", "c": "Скасовано",
-              "v": "Готую відео…", "f": "Надсилаю оригінал…"}
+              "v": "Готую відео…", "f": "Надсилаю оригінал…", "Q": "✂ Гаразд"}
 
     def _answer(self, cq: dict, text: str | None):
         try:
@@ -986,6 +992,10 @@ class Bot:
             return
         if act == "j":
             self.show_job(output_dir(self.settings) / f"job_{key}")
+            return
+        if act == "Q":
+            self.delete_msg((cq.get("message") or {}).get("message_id"))
+            self.cutall_action(key)
             return
         if act == "U":
             self.do_update()
@@ -1154,6 +1164,55 @@ class Bot:
                 self._username = ""
         return self._username
 
+    # -------------------------------------------------------------- нарізка необроблених стрімів
+    def _batch_notify(self, text: str) -> None:
+        if self.owner is None:
+            return
+        try:
+            with self.as_chat(self.owner):
+                self.send(text, ttl=6 * 3600)
+        except Exception as e:  # noqa: BLE001
+            log.warning("Нарізка стрімів: %s", e)
+
+    def cmd_cutall(self) -> None:
+        """«✂ Нарізати необроблені стріми»: що не оброблено — список і підтвердження; якщо вже йде — хід і «Зупинити»."""
+        from autocut.core.config import recordings_dir
+        from autocut.main.batch import unprocessed
+        if self.batch.running():
+            done, total, cur = self.batch.status()
+            self.send(f"✂ Нарізка стрімів уже йде: {done} з {total} готово" + (f", зараз — {cur}" if cur else "") + ".",
+                      {"inline_keyboard": [[{"text": "⏹ Зупинити після поточного", "callback_data": "Q|stop"}]]},
+                      ttl=15 * 60)
+            return
+        files = unprocessed(self.settings)
+        if not files:
+            self.send(f"✅ Необроблених стрімів немає (папка: {recordings_dir(self.settings)}).")
+            return
+        lines = [f"• {f.name} — {f.stat().st_size / 2**30:.1f} ГБ" for f in files[:15]]
+        if len(files) > 15:
+            lines.append(f"… і ще {len(files) - 15}")
+        self.send(f"✂ Необроблених стрімів: {len(files)}\n" + "\n".join(lines)
+                  + "\n\nНарізати всі по одному (налаштування — як востаннє у вікні програми; "
+                    "рамки — з профілю гри)? Це довго й вантажить відеокарту.",
+                  {"inline_keyboard": [[{"text": f"▶ Нарізати всі ({len(files)})", "callback_data": "Q|go"},
+                                        {"text": "Скасувати", "callback_data": "Q|no"}]]}, ttl=15 * 60)
+
+    def cutall_action(self, key: str) -> None:
+        from autocut.main.batch import unprocessed
+        if key == "stop":
+            self.batch.stop()
+            self.send("⏹ Після поточного стріму нарізка зупиниться.")
+            return
+        if key == "go":
+            files = unprocessed(self.settings)
+            if self.batch.running():
+                self.send("✂ Нарізка стрімів уже йде.")
+            elif not files:
+                self.send("✅ Необроблених стрімів немає.")
+            elif self.batch.start(files):
+                self.send(f"▶ Починаю нарізку {len(files)} стрімів, по одному. Повідомлю про кожен; шортси прийдуть "
+                          "на перевірку як завжди.")
+
     def cmd_users(self) -> None:
         """«👥 Доступ»: хто має доступ, запити, що чекають, і «➕ Додати адміністратора»."""
         users = {k: v for k, v in self.access.users.items() if v.get("role")}
@@ -1263,6 +1322,8 @@ class Bot:
             self.cmd_kept()
         elif cmd == "/update":
             self.cmd_update()
+        elif cmd == "/cutall":
+            self.cmd_cutall()
         elif cmd == "/replays" and self.replays is not None:
             self.replays.show()
         else:
@@ -1418,6 +1479,8 @@ class Bot:
             log.warning("setMyCommands: %s", e)
         log.info("Бот запущено, власник: %s", self.owner)
         self.migrate_content()
+        if self.batch.start():                   # нарізка стрімів перервалась (перезапуск / оновлення) — далі
+            log.info("Продовжую нарізку необроблених стрімів")
         if self.replays is not None:             # запис реплею обірвався (оновлення / збій) — прибрати за ним
             threading.Thread(target=self._recover_replays, daemon=True, name="replays-recover").start()
         for c in self.access.recipients():

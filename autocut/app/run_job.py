@@ -806,9 +806,42 @@ def open_folder(path: str):
         os.startfile(path)  # type: ignore[attr-defined]
 
 
+def rec_day(state: dict, rec: Path) -> int:
+    """Номер дня для заклику ({день}) — як у вікні: день із вікна + скільки днів минуло до дати запису."""
+    from datetime import date, datetime
+    from autocut.core.recording import _stamp
+    try:
+        base = date.fromisoformat(state.get("day_date", ""))
+    except ValueError:
+        return max(1, int(state.get("day_n", 1) or 1))
+    t = _stamp(rec.stem)
+    try:
+        d = t.date() if t else datetime.fromtimestamp(rec.stat().st_mtime).date()
+    except OSError:
+        d = date.today()
+    return max(1, int(state.get("day_n", 1) or 1) + (d - base).days)
+
+
+def auto_options(settings: dict, recs: list[Path], state: dict | None = None) -> JobOptions:
+    """Налаштування, які востаннє були у вікні програми (для нарізки з бота: «✂ Нарізати необроблені стріми»).
+    Рамки — з профілю (підтверджені раніше), режим — «Шкода», вебка — як знайде програма."""
+    state = load_state(settings) if state is None else state
+    tpl = str(state.get("cta") or "")
+    day = rec_day(state, recs[0]) if recs else 1
+    cta_y = state.get("cta_y_pct")
+    return JobOptions(
+        recordings=recs, profile_id=state.get("profile") or "wot",
+        cta_text=tpl.replace("{день}", str(day)).replace("{day}", str(day)),
+        render=bool(state.get("render", True)), subtitles=bool(state.get("subtitles_on", False)),
+        separation=bool(state.get("separation", True)), speech_ai=bool(state.get("speech_ai_on", False)),
+        highlights=bool(state.get("highlights_on", True)), hl_min=int(state.get("hl_min_v2", 6500)),
+        hl_best=bool(state.get("hl_best", True)), cta_y=(int(cta_y) / 100 if cta_y else None))
+
+
 def main():
     ap = argparse.ArgumentParser(description="Автонарізка шортсів")
     ap.add_argument("--cli", nargs="*", help="без вікна: файли записів")
+    ap.add_argument("--auto", action="store_true", help="з --cli: налаштування, як востаннє у вікні програми")
     ap.add_argument("--profile", default="wot")
     ap.add_argument("--cta", default="")
     ap.add_argument("--start")
@@ -835,10 +868,13 @@ def main():
         return 1
 
     if args.cli is not None:
-        opts = JobOptions(recordings=[Path(p) for p in args.cli], profile_id=args.profile, cta_text=args.cta,
-                          start=parse_time(args.start), end=parse_time(args.end), render=not args.no_render,
-                          subtitles=args.subtitles, separation=not args.no_separation,
-                          speech_ai=bool(settings.get("speech_ai", {}).get("enabled", False)))
+        if args.auto:
+            opts = auto_options(settings, [Path(p) for p in args.cli])
+        else:
+            opts = JobOptions(recordings=[Path(p) for p in args.cli], profile_id=args.profile, cta_text=args.cta,
+                              start=parse_time(args.start), end=parse_time(args.end), render=not args.no_render,
+                              subtitles=args.subtitles, separation=not args.no_separation,
+                              speech_ai=bool(settings.get("speech_ai", {}).get("enabled", False)))
         try:
             res = Job(settings, opts).run()
         except UserError as e:
