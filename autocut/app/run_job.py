@@ -147,6 +147,24 @@ def gui(settings, log_file: Path):
     except Exception as e:  # noqa: BLE001
         logging.getLogger("run_job").warning("Перенесення в «Контент»: %s", e)
 
+    def keep_bot_alive():
+        """Бот Різака має працювати завжди: вікно програми запускає його, якщо він не працює
+        (і вмикає автозапуск з Windows + сторожа раз на 6 год), — крім випадку «⏹ Зупинити» в програмі."""
+        try:
+            from autocut.bot import watchdog
+            from autocut.bot.setup_telegram import bot_running
+            from autocut.bot.telegram_bot import load_cfg
+            c = load_cfg()
+            if not c.get("token"):
+                return
+            watchdog.ensure_autostart()
+            if not c.get("paused") and not bot_running():
+                watchdog.launch()
+                logging.getLogger("run_job").info("Telegram-бот не працював — запущено")
+        except Exception as e:  # noqa: BLE001
+            logging.getLogger("run_job").warning("Запуск бота: %s", e)
+    threading.Thread(target=keep_bot_alive, daemon=True).start()
+
     root = tk.Tk()
     root.title("Автонарізка шортсів")
     from autocut.app import theme

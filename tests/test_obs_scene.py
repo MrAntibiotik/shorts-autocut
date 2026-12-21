@@ -72,7 +72,7 @@ if __name__ == "__main__":
 class HighlightTitleTest(unittest.TestCase):
     def test_bigger_stat_in_title(self):
         from autocut.main.highlights import poster_texts
-        self.assertTrue(poster_texts({}, {"damage_total": 7412, "assist_total": 1200})["title"].startswith("7 412 шкоди — "))
+        self.assertEqual(poster_texts({}, {"damage_total": 7412, "assist_total": 1200})["title"], "7 412 шкоди")
         t = poster_texts({}, {"damage_total": 900, "assist_total": 6133})["title"]
-        self.assertTrue(t.startswith("6 133 засвіту — "))
+        self.assertEqual(t, "6 133 засвіту")          # рішення 21.12: лише (танк і) що зроблено
         self.assertNotIn("900", t)

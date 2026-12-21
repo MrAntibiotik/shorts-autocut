@@ -10,7 +10,6 @@
 from __future__ import annotations
 
 import os
-import subprocess
 import sys
 import time
 from pathlib import Path
@@ -32,6 +31,14 @@ def yes(prompt: str, default: bool = True) -> bool:
 
 
 def make_startup(on: bool) -> None:
+    from autocut.bot.telegram_bot import load_cfg, save_cfg
+    c = load_cfg()
+    if c:                                 # вибір запам'ятовується: «вимкнено» — бот сам автозапуск не вмикає
+        if on:
+            c.pop("autostart_off", None)
+        else:
+            c["autostart_off"] = True
+        save_cfg(c)
     if os.name != "nt":
         return
     if not on:
@@ -40,14 +47,10 @@ def make_startup(on: bool) -> None:
             print("  Автозапуск вимкнено.")
         watchdog.ensure(False)
         return
-    pyw = ROOT / "venv" / "Scripts" / "pythonw.exe"
-    ps = (f"$s=(New-Object -ComObject WScript.Shell).CreateShortcut('{STARTUP_LNK}');"
-          f"$s.TargetPath='{pyw}';$s.Arguments='\"{ROOT / 'tools' / 'telegram_bot.py'}\"';"
-          f"$s.WorkingDirectory='{ROOT}';$s.Save()")
-    subprocess.run(["powershell", "-NoProfile", "-Command", ps], check=False)
+    watchdog.make_lnk()
     print(f"  Автозапуск увімкнено: {STARTUP_LNK.name}")
     if watchdog.ensure(True):
-        print(f"  Сторож: якщо бот зупиниться, Windows запустить його знову (перевірка раз на годину).")
+        print("  Сторож: якщо бот зупиниться, Windows запустить його знову (перевірка раз на 6 годин).")
 
 
 def ask_publish_dir(cfg: dict) -> None:

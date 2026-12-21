@@ -265,7 +265,8 @@ def poster_texts(settings: dict, b: dict) -> dict:
     tank = str(b.get("tank") or "").strip()
     if stats and tank:      # «Victorious — 7 412 шкоди» — назва танка й що зроблено
         stats = f"{tank} — {stats}"
-    title = f"{stats} — хайлайт бою | World of Tanks 🔥" if stats else "Хайлайт бою | World of Tanks 🔥"
+    # рішення користувача 21.12: назва — як у шортсів, лише танк і що зроблено («Victorious — 7 412 шкоди»)
+    title = stats or "Хайлайт бою | World of Tanks 🔥"
     cta = ((settings.get("highlight_cta") or {}).get("text") or "").strip()
     tags = ["#wot", "#worldoftanks", "#танки", "#wotua"]
     desc = "\n".join(x for x in [

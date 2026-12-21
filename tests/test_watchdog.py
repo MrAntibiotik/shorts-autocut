@@ -30,11 +30,35 @@ class WatchdogTest(unittest.TestCase):
              mock.patch.object(watchdog, "_schtasks", side_effect=lambda *a: calls.append(a) or
                                mock.Mock(returncode=0)):
             self.assertTrue(watchdog.ensure(True))
-        args = calls[-1]
-        self.assertIn("/Create", args)
-        tr = args[args.index("/TR") + 1]
+        every, logon = calls[-2], calls[-1]
+        self.assertIn("/Create", every)
+        tr = every[every.index("/TR") + 1]
         self.assertTrue(tr.endswith("telegram_bot.py\" --watchdog"))
-        self.assertEqual(args[args.index("/MO") + 1], str(watchdog.EVERY_MIN))
+        self.assertEqual(every[every.index("/SC") + 1], "HOURLY")
+        self.assertEqual(every[every.index("/MO") + 1], "6")              # раз на 6 годин
+        self.assertEqual(logon[logon.index("/SC") + 1], "ONLOGON")          # одразу після входу у Windows
+        self.assertIn("--delay 30", logon[logon.index("/TR") + 1])
+
+    def test_autostart_respects_user_off(self):
+        with mock.patch.object(watchdog.os, "name", "nt"), \
+             mock.patch.object(telegram_bot, "load_cfg", return_value={"token": "x", "autostart_off": True}), \
+             mock.patch.object(watchdog, "ensure") as ens, mock.patch.object(watchdog, "make_lnk") as lnk:
+            watchdog.ensure_autostart()
+        ens.assert_not_called()
+        lnk.assert_not_called()
+        with mock.patch.object(watchdog.os, "name", "nt"), \
+             mock.patch.object(telegram_bot, "load_cfg", return_value={"token": "x"}), \
+             mock.patch.object(watchdog, "STARTUP_LNK", mock.Mock(exists=lambda: False)), \
+             mock.patch.object(watchdog, "ensure") as ens, mock.patch.object(watchdog, "make_lnk") as lnk:
+            watchdog.ensure_autostart()
+        ens.assert_called_once_with(True)
+        lnk.assert_called_once()
+
+    def test_highlight_title_like_shorts(self):
+        from autocut.main.highlights import poster_texts
+        t = poster_texts({}, {"damage_total": 7412, "assist_total": 900, "tank": "Victorious"})
+        self.assertEqual(t["title"], "Victorious — 7 412 шкоди")
+        self.assertEqual(poster_texts({}, {"damage_total": 1000, "assist_total": 6100})["title"], "6 100 засвіту")
 
     def test_not_windows_noop(self):
         with mock.patch.object(watchdog.os, "name", "posix"):

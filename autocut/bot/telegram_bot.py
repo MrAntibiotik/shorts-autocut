@@ -1516,11 +1516,13 @@ def main() -> int:
     if watch:
         log.warning("Бот не працював — знову запущено сторожем (Планувальник завдань)")
 
+    if cfg.pop("paused", None):              # «⏹ Зупинити» діє лише до наступного запуску
+        save_cfg(cfg)
+
     def ensure_watchdog():
         try:
             from autocut.bot import watchdog
-            if watchdog.STARTUP_LNK.exists() and not watchdog.installed():
-                watchdog.ensure(True)         # автозапуск увімкнено — сторож теж (і в старих установках)
+            watchdog.ensure_autostart()       # автозапуск з Windows + сторож раз на 6 год (якщо не вимкнули самі)
         except Exception as e:  # noqa: BLE001
             log.warning("Сторож бота: %s", e)
     threading.Thread(target=ensure_watchdog, daemon=True).start()
