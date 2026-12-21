@@ -108,6 +108,22 @@ def ascii_name(s: str, maxlen: int = 40) -> str:
     return (t or "rec")[:maxlen]
 
 
+def battle_file(mp4: Path) -> Path:
+    """Поруч із шортсом: «….battle.json» — танк, шкода, засвіт. Poster бере звідти назву («Victorious — 6 133 шкоди»)."""
+    return Path(mp4).with_suffix(".battle.json")
+
+
+def write_battle_info(mp4: Path, b: dict) -> None:
+    data = {"tank": str(b.get("tank") or ""), "damage": int(b.get("damage_total") or 0),
+            "assist": int(b.get("assist_total") or 0)}
+    try:
+        battle_file(mp4).write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")
+        if data["tank"]:
+            log.info("  Танк: %s (%s)", data["tank"], Path(mp4).name)
+    except OSError as e:
+        log.warning("Не вдалося записати %s: %s", battle_file(mp4).name, e)
+
+
 class Job:
     def __init__(self, settings: dict, opts: JobOptions, progress: Progress | None = None):
         self.settings = settings
@@ -403,6 +419,7 @@ class Job:
                 "cta_png": str(cta_png) if cta_png else None,
                 "cta": cta,
                 "mp4": str(bdir / f"{base_name}.mp4"),
+                "tank": str((by_index.get(sh.battle) or {}).get("tank") or ""),
                 "markers": [m | {"t": round(sh.src_to_short(m["t"]) or 0, 3)}
                             for m in markers_for([e for e in sh.events if e.extra.get("moment")],
                                                  st["resolve"]["marker_colors"])],
@@ -420,6 +437,8 @@ class Job:
                 except UserError as e:
                     log.error("[ПОМИЛКА] %s", e)
                     so["mp4"] = None
+                    continue
+                write_battle_info(Path(so["mp4"]), by_index.get(sh.battle) or {})
         else:
             for so in shorts_out:
                 so["mp4"] = None

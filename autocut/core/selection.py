@@ -430,6 +430,8 @@ def make_title(sh: Short, battle: dict) -> str:
     ast = battle.get("assist_total") or 0
     kills = sum(1 for e in evs if e.type == E.KILL)
     parts = [f"бій {battle['index']}"]
+    if battle.get("tank"):
+        parts.append(str(battle["tank"]))
     if dmg:
         parts.append(f"{dmg} шкоди")
     if ast:

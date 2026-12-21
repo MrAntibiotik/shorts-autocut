@@ -262,6 +262,9 @@ def poster_texts(settings: dict, b: dict) -> dict:
     # у назві — більше з двох: шкода або засвіт («7 412 шкоди»); назву можна змінити в боті Poster
     stats = (f"{dmg:,}".replace(",", " ") + " шкоди" if dmg >= assist else
              f"{assist:,}".replace(",", " ") + " засвіту") if (dmg or assist) else ""
+    tank = str(b.get("tank") or "").strip()
+    if stats and tank:      # «Victorious — 7 412 шкоди» — назва танка й що зроблено
+        stats = f"{tank} — {stats}"
     title = f"{stats} — хайлайт бою | World of Tanks 🔥" if stats else "Хайлайт бою | World of Tanks 🔥"
     cta = ((settings.get("highlight_cta") or {}).get("text") or "").strip()
     tags = ["#wot", "#worldoftanks", "#танки", "#wotua"]
@@ -289,7 +292,7 @@ def write_poster_json(settings: dict, b: dict, mp4) -> None:
     t = poster_texts(settings, b)
     data = {"status": "ready_to_post", "kind": "highlight", "game": "WoT",
             "battle": {"index": b.get("index"), "damage": int(b.get("damage_total") or 0),
-                       "assist": int(b.get("assist_total") or 0)},
+                       "assist": int(b.get("assist_total") or 0), "tank": str(b.get("tank") or "")},
             "youtube": {"title": t["title"], "description": t["description"],
                         "tags": [h.lstrip("#") for h in t["hashtags"]], "hashtags": t["hashtags"]}}
     tmp = js.with_suffix(".json.tmp")

@@ -216,14 +216,22 @@ def _unique(dst: Path) -> Path:
     return out
 
 
+SIDECARS = (".srt", ".battle.json")   # субтитри і дані бою (танк, шкода — для назви в Poster) ходять разом із MP4
+
+
+def move_sidecars(src: Path, dst: Path) -> None:
+    for ext in SIDECARS:
+        f = src.with_suffix(ext)
+        if f.exists():
+            shutil.move(str(f), str(dst.with_suffix(ext)))
+
+
 def move_with_srt(mp4: Path, dst_dir: Path) -> Path:
-    """Переносить MP4 і його субтитри (той самий початок назви, .srt) у dst_dir. Повертає новий шлях MP4."""
+    """Переносить MP4, його субтитри (.srt) і дані бою (.battle.json) у dst_dir. Повертає новий шлях MP4."""
     dst_dir.mkdir(parents=True, exist_ok=True)
     new = _unique(dst_dir / mp4.name)
     shutil.move(str(mp4), str(new))
-    srt = mp4.with_suffix(".srt")
-    if srt.exists():
-        shutil.move(str(srt), str(new.with_suffix(".srt")))
+    move_sidecars(mp4, new)
     return new
 
 
@@ -304,8 +312,7 @@ def restore_short(entry: dict, s: dict) -> Path:
     back = move_with_srt(src, s["mp4"].parent)
     if back != s["mp4"] and not s["mp4"].exists():
         shutil.move(str(back), str(s["mp4"]))
-        if back.with_suffix(".srt").exists():
-            shutil.move(str(back.with_suffix(".srt")), str(s["mp4"].with_suffix(".srt")))
+        move_sidecars(back, s["mp4"])
         back = s["mp4"]
     return back
 
@@ -1071,8 +1078,7 @@ class Bot:
             back = move_with_srt(cur, s["mp4"].parent)
             if back != s["mp4"]:
                 shutil.move(str(back), str(s["mp4"]))
-                if back.with_suffix(".srt").exists():
-                    shutil.move(str(back.with_suffix(".srt")), str(s["mp4"].with_suffix(".srt")))
+                move_sidecars(back, s["mp4"])
             marks.set(key, None)
             self.delete_msg(msg.get("message_id"))
             self.broadcast_short(key, s, s["mp4"])           # знову на перевірку — у чати всіх

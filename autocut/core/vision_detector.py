@@ -61,7 +61,50 @@ def effective_zones(profile: dict) -> dict:
             if not zones.get(key) and oc.get(cfg_key):
                 fx, fy, fw, fh = oc[cfg_key]
                 zones[key] = [cb[0] + cb[2] * fx, cb[1] + cb[3] * fy, cb[2] * fw, cb[3] * fh]
+    # назва танка — рядок над смужкою міцності, праворуч (ліворуч — ваш нік), одразу ліворуч від блоку лічильників
+    tn = profile["vision"].get("tank_name") or {}
+    if cb and tn.get("enabled") and not zones.get("tank_name"):
+        fx, fy, fw, fh = tn.get("from_block", TANK_FROM_BLOCK)
+        x0 = max(0.0, cb[0] + cb[2] * fx)
+        zones["tank_name"] = [x0, cb[1] + cb[3] * fy, cb[0] + cb[2] * (fx + fw) - x0, cb[3] * fh]
     return zones
+
+
+TANK_FROM_BLOCK = [-2.75, -0.06, 2.75, 0.32]   # частка блоку лічильників: x, y, ширина, висота
+
+
+def tank_from_boxes(boxes: list, zone_w: int) -> str:
+    """Назва танка з рядка «Нік гравця ……… Назва танка»: найправіша група слів, притиснута до правого краю."""
+    if not boxes:
+        return ""
+    boxes = sorted(boxes, key=lambda b: b.x0)
+    h = max(1.0, sum(b.h for b in boxes) / len(boxes))
+    groups = [[boxes[0]]]
+    for b in boxes[1:]:
+        if b.x0 - groups[-1][-1].x1 > 1.6 * h:
+            groups.append([b])
+        else:
+            groups[-1].append(b)
+    last = groups[-1]
+    if last[-1].x1 < 0.8 * zone_w:          # текст не біля правого краю — це нік, а не танк
+        return ""
+    last = [b for b in last if b.x0 > 0.04 * zone_w]   # довга назва злиплася з ніком — нік (з лівого краю) геть
+    return clean_tank(" ".join(b.text for b in last))
+
+
+def clean_tank(text: str) -> str:
+    t = re.sub(r"\s+", " ", str(text or "")).strip(" .,_-|:;")
+    return t if sum(ch.isalnum() for ch in t) >= 2 and len(t) <= 32 else ""
+
+
+def battle_tank(values: list[str], need: int = 2) -> str:
+    """Найчастіше прочитана назва танка за бій (щонайменше need разів), інакше ""."""
+    from collections import Counter
+    c = Counter(v for v in values if v)
+    if not c:
+        return ""
+    name, n = c.most_common(1)[0]
+    return name if n >= need else ""
 
 
 # =====================================================================================
@@ -175,6 +218,8 @@ class VisionScanner:
         for k in VISION_ZONES:
             if enabled.get(k) and zones.get(k):
                 self.zones_px[k] = zone_px(zones[k], info.width, info.height)
+        if zones.get("tank_name") and self.zones_px:     # лише для назви шортсу; на кеш показань не впливає
+            self.zones_px["tank_name"] = zone_px(zones["tank_name"], info.width, info.height)
         if not self.zones_px:
             raise UserError(f"У профілі «{profile['id']}» не задано жодної зони для розпізнавання.",
                             "Запустіть extra\\pick_zones.bat і обведіть зони на кадрі з запису.")
@@ -195,6 +240,7 @@ class VisionScanner:
         self.force: set[str] = set()   # зони, які треба перечитати на наступному кадрі
         self.last_end_t = -1e9
         self.last_timer_t = -1e9
+        self.last_tank_t = -1e9
 
     # ---------------------------------------------------------------- зони
 
@@ -298,6 +344,14 @@ class VisionScanner:
                     self._dbg(t, "log", img, sig[:40])
                 self.last["log_sig"] = sig
             r["log"] = self.last.get("log", [])
+
+        if "tank_name" in self.zones_px:
+            tcfg = self.vcfg.get("tank_name") or {}
+            if t - self.last_tank_t >= float(tcfg.get("check_every_s", 5.0)):
+                self.last_tank_t = t
+                img = self._crop(frame, "tank_name")
+                boxes = self.ocr.read_boxes(img, scale=float(tcfg.get("scale", 3.0)))
+                r["tank_raw"] = tank_from_boxes(boxes, img.shape[1])
 
         if "end_screen" in self.zones_px:
             ecfg = self.vcfg["end_screen"]
@@ -1087,6 +1141,7 @@ def add_battle_stats(battles: list[dict], readings: list[dict]) -> None:
                 # (шкода, заблоковано, засвіт) — тоді розкладка однозначна.
                 vals = [v if full_counters(r) else None for v, r in zip(vals, rows)]
             b[out_key] = _confirmed_final([v if v is not None and v <= 50000 else None for v in vals])
+        b["tank"] = battle_tank([r.get("tank_raw") or "" for r in rows])
 
 
 def battle_label(b: dict) -> tuple[str, str]:
