@@ -1,5 +1,5 @@
 {
-  "profile_version": 23,
+  "profile_version": 24,
   "name": "World of Tanks",
   "ready": true,
   "modes": {
@@ -277,6 +277,8 @@
     "merge_gap_s": 4.0,
     "min_score": 1.0,
     "min_battle_score": 2.0,
+    "min_battle_value": 5000,
+    "_min_battle_value": "Шортс лише для бою, де шкода або засвіт від цього числа (0 — усі бої).",
     "speech_snap": true,
     "snap_max_s": 1.5,
     "max_shorts": 0,
@@ -337,7 +339,7 @@
   "highlights": {
     "_опис": "Хайлайти 16:10 (галочка у вікні запуску): для боїв зі шкодою або засвітом від min_value — окреме горизонтальне відео target_min_s…target_max_s секунд (7–8 хв) з ключовими моментами, у папці highlights результату. Короткий бій — цілим. Кадр frame: «stream» — увесь кадр стріму як є (вебка, лог шкоди — на своїх місцях, нічого не вирізається), «crop16x10» — центр гри 16:10 з накладками; для crop16x10 output: «auto» — рідна роздільність запису 16:10 (3440×1440 → 2304×1440), або {\"width\":…, \"height\":…}, вебкамера в куті (webcam_corner: top_left / top_right / bottom_left / bottom_right, ширина webcam_width), лічильники під нею.",
     "enabled": true,
-    "min_value": 7000,
+    "min_value": 6500,
     "target_min_s": 420,
     "target_max_s": 480,
     "base_pre_s": 8.0,

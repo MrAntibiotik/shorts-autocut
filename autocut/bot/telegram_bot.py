@@ -11,6 +11,7 @@
 from __future__ import annotations
 
 import json
+import re
 import logging
 import mimetypes
 import os
@@ -131,6 +132,25 @@ def job_shorts(job_dir: Path) -> list[dict]:
                         "battle": sh.get("battle"),
                         "duration": float(sh.get("duration") or 0), "deleted": not mp4.exists()})
     return res
+
+
+_STAT_RE = re.compile(r"(?i)_(dmg|assist)_(\d+)")
+
+
+def min_battle(profile: str = "wot") -> int:
+    """Нижня межа бою для шортсів (шкода або засвіт) з профілю: selection.min_battle_value."""
+    try:
+        from autocut.core.config import load_profile
+        return int(load_profile(profile)["selection"].get("min_battle_value") or 0)
+    except Exception:
+        return 0
+
+
+def weak_short(s: dict, lim: int) -> bool:
+    """Шортс бою, де і шкода, і засвіт (з назви файлу «…_dmg_6133_assist_1200») менші за межу — не показуємо
+    на перевірку. Без цифр у назві — показуємо."""
+    vals = [int(m.group(2)) for m in _STAT_RE.finditer(Path(s["mp4"]).stem)]
+    return bool(lim and vals and max(vals) < lim)
 
 
 def short_key(job_dir: Path, i: int) -> str:
@@ -636,9 +656,10 @@ class Bot:
     def show_job(self, job_dir: Path, only_published: bool = False):
         marks = Marks(self.settings)
         items = []
+        lim = min_battle()
         for s in job_shorts(job_dir):
             cur, pub = self.locate(job_dir, s, marks)
-            if cur is None or (only_published and not pub):
+            if cur is None or (only_published and not pub) or (not pub and weak_short(s, lim)):
                 continue
             items.append((s, cur, pub))
         if not items:
@@ -1357,10 +1378,11 @@ class Bot:
         """Після запуску: кнопки під непідтвердженими шортсами — на місце (якщо зникли);
         зниклі з чату — надіслати знову; схвалені/видалені вже на ПК — прибрати з чату."""
         marks = Marks(self.settings)
+        lim = min_battle()
         for key, v in list(self.chat.data["shorts"].items()):
             found = find_short(self.settings, key)
             cur, pub = self.locate(found[0], found[1], marks) if found else (None, False)
-            if cur is None or pub:
+            if cur is None or pub or weak_short(found[1], lim):     # слабкий бій — з чату геть
                 self.chat.drop_short(key)
                 self.delete_msg(v.get("id"))
                 continue

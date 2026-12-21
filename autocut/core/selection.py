@@ -372,6 +372,12 @@ def _snap(segs: list[Segment], cfg: dict, speech: SpeechMap, rec_start: float, r
     return out
 
 
+def battle_strength(b: dict) -> int:
+    """Більша з величин «шкода» / «засвіт» за бій. Підсумок лічильника не прочитався — сума влучань."""
+    dmg = int(b.get("damage_total") or 0) or sum(int(e.value or 0) for e in b.get("events", []) if e.type == E.HIT)
+    return max(dmg, int(b.get("assist_total") or 0))
+
+
 def select_shorts(battles: list[dict], profile: dict, rec_start: float, rec_end: float,
                   speech: SpeechMap | None = None) -> list[Short]:
     cfg = profile["selection"]
@@ -381,6 +387,10 @@ def select_shorts(battles: list[dict], profile: dict, rec_start: float, rec_end:
         n_hits = sum(1 for e in b["events"] if e.type in (E.HIT, E.ASSIST) and e.extra.get("moment"))
         if n_hits < int(cfg.get("min_hits", 0)):
             skipped.append((b["index"], "жодного влучання"))
+            continue
+        lim = int(cfg.get("min_battle_value") or 0)
+        if lim and battle_strength(b) < lim:
+            skipped.append((b["index"], f"бій слабший за {lim} (шкода / засвіт {battle_strength(b)})"))
             continue
         segs, final = select_battle(b, cfg, rec_start, rec_end, speech)
         if not segs:

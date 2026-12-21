@@ -11,13 +11,14 @@ from pathlib import Path
 
 def short_counts(settings: dict) -> dict:
     """{pending: [(ключ, job_dir, шортс)] новіші першими, approved: N, deleted: N}."""
-    from autocut.bot.telegram_bot import Marks, job_shorts, list_jobs, short_key
+    from autocut.bot.telegram_bot import Marks, job_shorts, list_jobs, min_battle, short_key, weak_short
     marks = Marks(settings)
     pending = []
+    lim = min_battle()       # слабкі бої (шкода і засвіт менші за межу) на перевірку не показуємо
     for j in reversed(list_jobs(settings)):
         for s in job_shorts(j):
             key = short_key(j, s["i"])
-            if s["deleted"] or marks.published(key):
+            if s["deleted"] or marks.published(key) or weak_short(s, lim):
                 continue
             pending.append((key, j, s))
     approved = sum(1 for p in marks.data.get("published", {}).values() if p and Path(p).exists())

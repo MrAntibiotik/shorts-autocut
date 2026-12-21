@@ -61,8 +61,8 @@ class JobOptions:
     speech_ai: bool = False            # експериментально: Silero VAD + faster-whisper
     modes: dict = field(default_factory=dict)   # {шлях запису: "damage" | "assist"} — режим гри (WoT)
     zones: dict = field(default_factory=dict)   # {шлях запису: рамки} — підтверджені рамки саме цього запису
-    highlights: bool = False                    # хайлайти 16:10 для сильних боїв (WoT: 7000+)
-    hl_min: int | None = None                   # поріг хайлайту (None — з профілю, 7000)
+    highlights: bool = False                    # хайлайти 16:10 для сильних боїв (WoT: 6500+)
+    hl_min: int | None = None                   # поріг хайлайту (None — з профілю, 6500)
     hl_best: bool = False                       # найкращий бій запису — хайлайт завжди
     webcams: dict = field(default_factory=dict)  # {шлях запису: файл вебки або "" (без окремої вебки)}
     cta_y: float | None = None                  # висота центру заклику: частка висоти кадру (0 — верх, 1 — низ)
