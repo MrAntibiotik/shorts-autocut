@@ -64,6 +64,7 @@ class Heartbeat(threading.Thread):
     def __init__(self, settings, info: dict):
         super().__init__(daemon=True)
         self.settings, self.info, self.stop = settings, info, False
+        self.every = 10.0
 
     def run(self):
         while not self.stop:
@@ -71,7 +72,9 @@ class Heartbeat(threading.Thread):
                 write_status(self.settings, stage=self.info.get("stage", ""), percent=self.info.get("percent", 0))
             except Exception:
                 pass
-            time.sleep(10)
+            t = time.time() + self.every
+            while not self.stop and time.time() < t:      # зупинка — одразу, а не через 10 с
+                time.sleep(0.2)
 
 
 class QueueHandler(logging.Handler):
@@ -838,6 +841,34 @@ def auto_options(settings: dict, recs: list[Path], state: dict | None = None) ->
         hl_best=bool(state.get("hl_best", True)), cta_y=(int(cta_y) / 100 if cta_y else None))
 
 
+def run_cli(settings, opts: JobOptions, hb_every: float = 10.0) -> int:
+    """Обробка без вікна (з бота: «✂ Нарізати необроблені стріми»). Як у вікні — статус з відсотком раз на 10 с,
+    щоб бот не думав, що обробка зупинилась (довге «Розпізнавання екрану»); будь-яка помилка — у статус."""
+    info = {"stage": "", "percent": 0}
+    hb = Heartbeat(settings, info)
+    hb.every = hb_every
+
+    def cb(stage, frac):
+        info["stage"], info["percent"] = stage, int(frac * 100)
+
+    hb.start()
+    try:
+        res = Job(settings, opts, Progress(callback=cb)).run()
+    except UserError as e:
+        write_status(settings, status="error", message=str(e))
+        print(f"\n[ПОМИЛКА] {e}")
+        return 1
+    except Exception as e:  # noqa: BLE001
+        logging.getLogger("run_job").error("Непередбачена помилка:\n%s", traceback.format_exc())
+        write_status(settings, status="error", message=f"{type(e).__name__}: {e}")
+        return 1
+    finally:
+        hb.stop = True
+        hb.join(hb_every + 5)
+    print(f"\nРезультат: {res['job_dir']}")
+    return 0
+
+
 def main():
     ap = argparse.ArgumentParser(description="Автонарізка шортсів")
     ap.add_argument("--cli", nargs="*", help="без вікна: файли записів")
@@ -875,14 +906,7 @@ def main():
                               start=parse_time(args.start), end=parse_time(args.end), render=not args.no_render,
                               subtitles=args.subtitles, separation=not args.no_separation,
                               speech_ai=bool(settings.get("speech_ai", {}).get("enabled", False)))
-        try:
-            res = Job(settings, opts).run()
-        except UserError as e:
-            write_status(settings, status="error", message=str(e))
-            print(f"\n[ПОМИЛКА] {e}")
-            return 1
-        print(f"\nРезультат: {res['job_dir']}")
-        return 0
+        return run_cli(settings, opts)
     gui(settings, log_file)
     return 0
 

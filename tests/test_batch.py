@@ -108,3 +108,70 @@ class BatchTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class CliHeartbeatTest(unittest.TestCase):
+    """Без вікна статус оновлюється сам (бот не пише «схоже, зупинилась»), помилка — у статус."""
+
+    def setUp(self):
+        self.d = Path(tempfile.mkdtemp())
+        self.settings = {"paths": {"work_dir": str(self.d)}}
+        self.p = mock.patch("autocut.core.resolve_export.work_dir", return_value=self.d)
+        self.p.start()
+
+    def tearDown(self):
+        self.p.stop()
+        shutil.rmtree(self.d, ignore_errors=True)
+
+    def test_heartbeat_during_long_stage(self):
+        from autocut.app import run_job
+        from autocut.core.resolve_export import read_status, write_status
+        beats = []
+
+        class SlowJob:
+            def __init__(self, settings, opts, progress):
+                self.p = progress
+
+            def run(self):
+                write_status(self_settings, status="running", stage="Розпізнавання екрану", percent=10)
+                self.p.set_stage("Розпізнавання екрану", 0.1, 0.5)
+                self.p.report(0.5)
+                for _ in range(3):
+                    time.sleep(0.15)
+                    beats.append(read_status(self_settings)["heartbeat"])
+                return {"job_dir": "x"}
+
+        self_settings = self.settings
+        with mock.patch.object(run_job, "Job", SlowJob), mock.patch.object(run_job.time, "time",
+                                                                           side_effect=_clock()):
+            self.assertEqual(run_job.run_cli(self.settings, object(), hb_every=0.05), 0)
+        self.assertGreater(beats[-1], beats[0])                 # статус живий
+        self.assertEqual(read_status(self.settings)["percent"], 35)
+
+    def test_unexpected_error_written(self):
+        from autocut.app import run_job
+        from autocut.core.resolve_export import read_status
+
+        class Broken:
+            def __init__(self, *a):
+                pass
+
+            def run(self):
+                raise RuntimeError("CUDA зламалась")
+
+        with mock.patch.object(run_job, "Job", Broken):
+            self.assertEqual(run_job.run_cli(self.settings, object(), hb_every=0.05), 1)
+        st = read_status(self.settings)
+        self.assertEqual(st["status"], "error")
+        self.assertIn("CUDA", st["message"])
+
+
+def _clock():
+    """Годинник, що йде вперед на 1 с при кожному виклику (heartbeat — цілі секунди)."""
+    t = [1_000_000.0]
+
+    def tick():
+        t[0] += 1
+        return t[0]
+    while True:
+        yield tick()
