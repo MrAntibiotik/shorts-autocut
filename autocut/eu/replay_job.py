@@ -14,13 +14,13 @@ import shutil
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from autocut.eu.replay_meta import ReplayError, ReplayInfo, parse, title_en
+from autocut.eu.replay_meta import ReplayError, ReplayInfo, parse, stats_uk, title_uk
 
 log = logging.getLogger("replays")
 
 PROFILE_ID = "wot_replay_en"
 GAME_FOLDER = "WoT"
-HASHTAGS = ["#worldoftanks", "#wot", "#tanks", "#gaming", "#shorts"]
+HASHTAGS = ["#worldoftanks", "#wot", "#танки", "#світтанків", "#shorts"]
 
 
 @dataclass
@@ -28,7 +28,7 @@ class ReplayJobOptions:
     replays_dir: Path
     publish_dir: Path | None            # папка готових шортсів EN-каналу Poster; None — лише output
     cta_text: str = ""
-    credit_author: bool = True          # «Replay by <нік>» в описі
+    credit_author: bool = True          # «Реплей гравця <нік>» в описі
     footer: str = ""                    # додатковий рядок в описі (Poster EN-каналу і так додає свій підпис)
     record: bool = True
     cut: bool = True
@@ -143,14 +143,14 @@ def info_of(replay: Path) -> ReplayInfo | None:
 def poster_json(info: ReplayInfo | None, opts: ReplayJobOptions) -> dict:
     """json для Poster (формат generate_meta.py)."""
     if info is None:
-        title, desc = "World of Tanks — insane moment 🔥", "Best World of Tanks moments."
-    else:
-        title = title_en(info)
-        lines = [f"{info.vehicle} on {info.map_name}: {info.stats_line}."]
-        if info.won is not None:
-            lines[0] += " Victory!" if info.won else ""
+        title, desc = "World of Tanks — епічний момент 🔥", "Найкращі моменти World of Tanks."
+    else:   # українською: шортси з реплеїв ідуть в основний (україномовний) канал
+        title = title_uk(info)
+        lines = [f"{info.vehicle}, карта {info.map_name}: {stats_uk(info)}."]
+        if info.won:
+            lines[0] += " Перемога!"
         if opts.credit_author and info.player:
-            lines.append(f"Replay by {info.player}.")
+            lines.append(f"Реплей гравця {info.player}.")
         if opts.footer.strip():
             lines.append(opts.footer.strip())
         desc = "\n".join(lines)

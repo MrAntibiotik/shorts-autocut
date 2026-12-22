@@ -344,7 +344,7 @@ def build_replays_tab(parent: tk.Misc, settings: dict) -> tk.Frame:
     tk.Label(r, text="{day} =").pack(side="left")
     tk.Spinbox(r, from_=1, to=9999, width=5, textvariable=v["day"]).pack(side="left", padx=2)
     tk.Label(r, text="(росте щодня сам)", fg="#666").pack(side="left")
-    tk.Checkbutton(b3, text="Вказувати автора реплею в описі («Replay by <нік>»)",
+    tk.Checkbutton(b3, text="Вказувати автора реплею в описі («Реплей гравця <нік>»)",
                    variable=v["credit"]).pack(anchor="w")
 
     # ------------------------------------------------------------------ запуск

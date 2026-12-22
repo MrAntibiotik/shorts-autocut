@@ -203,9 +203,46 @@ def title_en(info: ReplayInfo, vehicle: str | None = None) -> str:
     return (t + " 🔥")[:100]
 
 
+def _n(v: int) -> str:
+    return f"{int(v):,}".replace(",", " ")
+
+
+def plural(n: int, one: str, few: str, many: str) -> str:
+    """1 фраг, 2 фраги, 5 фрагів."""
+    n = abs(int(n))
+    if n % 10 == 1 and n % 100 != 11:
+        return one
+    if 2 <= n % 10 <= 4 and not 12 <= n % 100 <= 14:
+        return few
+    return many
+
+
+def stats_uk(info: ReplayInfo) -> str:
+    """«7 412 шкоди · 3 фраги · 1 250 засвіту» — для опису."""
+    parts = [f"{_n(info.damage)} шкоди"]
+    if info.kills:
+        parts.append(f"{info.kills} {plural(info.kills, 'фраг', 'фраги', 'фрагів')}")
+    if info.assist >= 500:
+        parts.append(f"{_n(info.assist)} засвіту")
+    if info.blocked >= 1000:
+        parts.append(f"{_n(info.blocked)} заблоковано")
+    return " · ".join(parts)
+
+
+def title_uk(info: ReplayInfo, vehicle: str | None = None) -> str:
+    """Назва шортса українською: «Leopard1 — 7 412 шкоди на карті Prokhorovka 🔥»."""
+    veh = vehicle or info.vehicle or "Танк"
+    t = f"{veh} — {_n(info.damage)} шкоди" if info.damage else f"{veh} — геймплей"
+    if info.map_name:
+        t += f" на карті {info.map_name}"
+    if info.kills >= 5:
+        t += f", {info.kills} {plural(info.kills, 'фраг', 'фраги', 'фрагів')}"
+    return (t + " 🔥")[:100]
+
+
 def is_interesting(info: ReplayInfo, min_damage: int = 0, min_kills: int = 0) -> bool:
     return info.complete and info.damage >= min_damage and info.kills >= min_kills
 
 
 __all__ = ["ReplayError", "ReplayInfo", "is_interesting", "nice_vehicle", "parse", "parse_version",
-           "read_blocks", "same_version", "title_en"]
+           "plural", "read_blocks", "same_version", "stats_uk", "title_en", "title_uk"]

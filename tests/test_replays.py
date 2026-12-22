@@ -60,6 +60,11 @@ class ReplayMetaTest(unittest.TestCase):
         self.assertTrue(info.survived)
         self.assertEqual(title_en(info), "Leopard1 — 7,412 damage on Prokhorovka 🔥")
         self.assertEqual(info.stats_line, "7,412 damage · 3 kills · 1,250 assist")
+        from autocut.eu.replay_meta import plural, stats_uk, title_uk
+        self.assertEqual(title_uk(info), "Leopard1 — 7 412 шкоди на карті Prokhorovka 🔥")
+        self.assertEqual(stats_uk(info), "7 412 шкоди · 3 фраги · 1 250 засвіту")
+        self.assertEqual([plural(n, "фраг", "фраги", "фрагів") for n in (1, 2, 5, 11, 21, 22)],
+                         ["фраг", "фраги", "фрагів", "фрагів", "фраг", "фраги"])
 
     def test_localized_map_name(self):
         info = parse(make_replay(self.d / "m.wotreplay", first=dict(FIRST, mapName="11_murovanka",
@@ -276,9 +281,10 @@ class PosterHandoffTest(unittest.TestCase):
         opts = ReplayJobOptions(replays_dir=self.d, publish_dir=self.d / "ready_en")
         js = poster_json(info, opts)
         self.assertEqual(js["status"], "ready_to_post")
-        self.assertEqual(js["youtube"]["title"], "Leopard1 — 7,412 damage on Prokhorovka 🔥")
-        self.assertIn("Replay by SomePlayer.", js["youtube"]["description"])
-        self.assertIn("Victory!", js["youtube"]["description"])
+        self.assertEqual(js["youtube"]["title"], "Leopard1 — 7 412 шкоди на карті Prokhorovka 🔥")
+        self.assertIn("Реплей гравця SomePlayer.", js["youtube"]["description"])
+        self.assertIn("Перемога!", js["youtube"]["description"])
+        self.assertIn("Leopard1, карта Prokhorovka: 7 412 шкоди · 3 фраги", js["youtube"]["description"])
         no_credit = poster_json(info, ReplayJobOptions(replays_dir=self.d, publish_dir=None, credit_author=False))
         self.assertNotIn("SomePlayer", no_credit["youtube"]["description"])
         mp4 = self.d / "battle_01_dmg_7412.mp4"

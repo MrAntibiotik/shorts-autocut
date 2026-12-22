@@ -12,7 +12,8 @@ from pathlib import Path
 
 from autocut.core.config import work_dir
 
-DEFAULT_CTA = "Day {day} · Ukrainian veteran on the road to 1000 subs — subscribe 🛡️♥️"
+DEFAULT_CTA = "День {day} · Ветеран, бойовий медик — на шляху до 1000 підписників. Підпишись 🛡️♥️"
+OLD_CTAS = ("Ukrainian veteran",)    # англійський заклик (коли шортси йшли на EU-канал) — замінюється сам
 DEFAULTS = {
     "downloads_dir": str(Path.home() / "Downloads"),
     "min_damage": 4000, "min_kills": 0, "min_assist": 0,
@@ -41,11 +42,19 @@ def state_file(settings: dict) -> Path:
     return work_dir(settings) / "replays_state.json"
 
 
-def load(settings: dict) -> dict:
+def _load(settings: dict) -> dict:
     try:
         return json.loads(state_file(settings).read_text(encoding="utf-8"))
     except Exception:
         return {}
+
+
+def load(settings: dict) -> dict:
+    """Збережені налаштування; англійський заклик з часів EU-каналу → український (шортси тепер в основний канал)."""
+    raw = _load(settings)
+    if any(w in str(raw.get("cta") or "") for w in OLD_CTAS):
+        raw["cta"] = DEFAULT_CTA
+    return raw
 
 
 def save(settings: dict, data: dict) -> None:
