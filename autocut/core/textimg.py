@@ -142,6 +142,16 @@ def cta_image(text: str, settings: dict, frame_width: int) -> Image.Image:
     return add_box(img, int(c.get("box_alpha", 150))) if box else img
 
 
+def cover_image(text: str, settings: dict, frame_width: int) -> Image.Image:
+    """Напис на обкладинку («6 500 шкоди»): великий, жовтий, з контуром і плашкою."""
+    c = settings.get("cover_text") or {}
+    style = {**(settings.get("subtitles") or {}), "color": c.get("color", "#FFE14D"),
+             "outline_width": int(c.get("outline_width", 12))}
+    box = bool(c.get("box", True))
+    img = render_text(text, style, font_size=int(c.get("font_size", 150)), max_width=frame_width - 100, max_lines=2)
+    return add_box(img, int(c.get("box_alpha", 170))) if box else img
+
+
 def _render(lines: list[str], style: dict, size: int) -> Image.Image:
     font = load_font(style.get("font", ""), size, TEXT_FALLBACKS)
     efont = _emoji_font(style, size)

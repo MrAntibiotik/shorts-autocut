@@ -420,6 +420,7 @@ class Job:
                 "cta": cta,
                 "mp4": str(bdir / f"{base_name}.mp4"),
                 "tank": str((by_index.get(sh.battle) or {}).get("tank") or ""),
+                "cover": cover_cue(st, by_index.get(sh.battle)),
                 "markers": [m | {"t": round(sh.src_to_short(m["t"]) or 0, 3)}
                             for m in markers_for([e for e in sh.events if e.extra.get("moment")],
                                                  st["resolve"]["marker_colors"])],
@@ -430,7 +431,8 @@ class Job:
             stage("Рендер MP4", 0.80, 0.99)
             for k, (sh, so) in enumerate(zip(shorts, shorts_out)):
                 P.report(k / len(shorts))
-                overlays = self.overlays(cues_by[sh.index], so["cta"], layout, self.work / tag / so["file_base"])
+                overlays = self.overlays(cues_by[sh.index], so["cta"], layout, self.work / tag / so["file_base"],
+                                         so.get("cover"))
                 try:
                     render_short(st, info, layout, [(s.start, s.end) for s in sh.segments], overlays,
                                  Path(so["mp4"]), webcam, speed=sh.speed)
@@ -513,14 +515,44 @@ class Job:
         dur = min(float(self.settings["cta"]["duration_s"]), sh.out_duration)
         return {"text": text, "start": round(max(0.0, sh.out_duration - dur), 3), "dur": round(dur, 3)}
 
-    def overlays(self, cues: list[Cue], cta: dict | None, layout: Layout, tmp: Path) -> list[Overlay]:
-        return build_overlays(self.settings, cues, cta, layout, tmp)
+    def overlays(self, cues: list[Cue], cta: dict | None, layout: Layout, tmp: Path,
+                 cover: dict | None = None) -> list[Overlay]:
+        return build_overlays(self.settings, cues, cta, layout, tmp, cover)
 
 
-def build_overlays(settings: dict, cues: list[Cue], cta: dict | None, layout: Layout, tmp: Path) -> list[Overlay]:
+def cover_text(battle: dict | None) -> str:
+    """Що зроблено в бою — для напису на обкладинці: «6 500 шкоди» або «6 100 засвіту» (більше з двох)."""
+    if not battle:
+        return ""
+    from autocut.core.selection import battle_strength
+    val = battle_strength(battle)
+    if val <= 0:
+        return ""
+    kind = "засвіту" if int(battle.get("assist_total") or 0) >= val else "шкоди"
+    return f"{val:,}".replace(",", " ") + f" {kind}"
+
+
+def cover_cue(settings: dict, battle: dict | None) -> dict | None:
+    c = settings.get("cover_text") or {}
+    text = cover_text(battle)
+    if not c.get("enabled", True) or not text:
+        return None
+    return {"text": text, "dur": float(c.get("duration_s", 0.1))}
+
+
+def build_overlays(settings: dict, cues: list[Cue], cta: dict | None, layout: Layout, tmp: Path,
+                   cover: dict | None = None) -> list[Overlay]:
     tmp.mkdir(parents=True, exist_ok=True)
     st = settings["subtitles"]
     out = []
+    if cover:   # напис на перших кадрах — обкладинка (Instagram бере перший кадр)
+        from autocut.core.textimg import cover_image
+        img = cover_image(cover["text"], settings, layout.width)
+        p = tmp / "cover.png"
+        img.save(p)
+        cy = int(layout.height * (1 - float((settings.get("cover_text") or {}).get("y_from_bottom_pct", 30)) / 100))
+        out.append(Overlay(p, 0.0, max(0.02, float(cover["dur"])), (layout.width - img.width) // 2,
+                           max(0, min(layout.height - img.height, cy - img.height // 2))))
     for i, c in enumerate(cues):
         img = render_text(c.text, st, max_width=layout.width - 80)
         p = tmp / f"cue_{i:03d}.png"

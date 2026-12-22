@@ -47,7 +47,7 @@ def rerender_short(settings: dict, job: dict, job_dir: Path, rec: dict, sh: dict
         d = min(float(settings["cta"]["duration_s"]), sh["duration"])
         cta = {"text": text, "start": sh["duration"] - d, "dur": d}
     tmp = work_dir(settings) / "jobs" / job["job_id"] / "rerender" / sh["file_base"]
-    overlays = build_overlays(settings, cues, cta, layout, tmp)
+    overlays = build_overlays(settings, cues, cta, layout, tmp, sh.get("cover"))
     log(f"Рендерю {sh['file_base']} ({len(cues)} субтитрів{', із закликом' if cta else ''})…")
     render_short(settings, info, layout, [(s["s"], s["e"]) for s in sh["segments"]], overlays, mp4,
                  rec.get("webcam"))
