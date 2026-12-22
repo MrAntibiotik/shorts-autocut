@@ -338,14 +338,12 @@ def build_replays_tab(parent: tk.Misc, settings: dict) -> tk.Frame:
     row(b3, "Папка шортсів Poster", v["publish_dir"], browse=pick_dir(v["publish_dir"]))
     tk.Label(b3, text="Порожньо — папка основного каналу Poster (сама). Папку EU-проєкту (канал брата) програма не використовує.",
              fg="#666", font=("Segoe UI", 8)).pack(anchor="w")
-    row(b3, "Заклик у кінці шортсу", v["cta"], width=60)
+    row(b3, "Заклик у кінці шортсу (порожньо — без заклику)", v["cta"], width=60)
     r = tk.Frame(b3)
     r.pack(fill="x", pady=2)
     tk.Label(r, text="{day} =").pack(side="left")
     tk.Spinbox(r, from_=1, to=9999, width=5, textvariable=v["day"]).pack(side="left", padx=2)
     tk.Label(r, text="(росте щодня сам)", fg="#666").pack(side="left")
-    tk.Checkbutton(b3, text="Вказувати автора реплею в описі («Реплей гравця <нік>»)",
-                   variable=v["credit"]).pack(anchor="w")
 
     # ------------------------------------------------------------------ запуск
     b4 = tk.Frame(f)

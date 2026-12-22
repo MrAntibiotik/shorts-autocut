@@ -282,7 +282,8 @@ class PosterHandoffTest(unittest.TestCase):
         js = poster_json(info, opts)
         self.assertEqual(js["status"], "ready_to_post")
         self.assertEqual(js["youtube"]["title"], "Leopard1 — 7 412 шкоди на карті Prokhorovka 🔥")
-        self.assertIn("Реплей гравця SomePlayer.", js["youtube"]["description"])
+        self.assertNotIn("SomePlayer", js["youtube"]["description"])          # нік гравця не пишемо
+        self.assertEqual(js["youtube"]["hashtags"], ["#worldoftanks", "#wot", "#танки", "#mr_antibiotik", "#shorts"])
         self.assertIn("Перемога!", js["youtube"]["description"])
         self.assertIn("Leopard1, карта Prokhorovka: 7 412 шкоди · 3 фраги", js["youtube"]["description"])
         no_credit = poster_json(info, ReplayJobOptions(replays_dir=self.d, publish_dir=None, credit_author=False))

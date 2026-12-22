@@ -20,7 +20,7 @@ log = logging.getLogger("replays")
 
 PROFILE_ID = "wot_replay_en"
 GAME_FOLDER = "WoT"
-HASHTAGS = ["#worldoftanks", "#wot", "#танки", "#світтанків", "#shorts"]
+HASHTAGS = ["#worldoftanks", "#wot", "#танки", "#mr_antibiotik", "#shorts"]
 
 
 @dataclass
@@ -28,7 +28,7 @@ class ReplayJobOptions:
     replays_dir: Path
     publish_dir: Path | None            # папка готових шортсів EN-каналу Poster; None — лише output
     cta_text: str = ""
-    credit_author: bool = True          # «Реплей гравця <нік>» в описі
+    credit_author: bool = False         # не використовується: нік гравця в описі не пишемо (рішення користувача)
     footer: str = ""                    # додатковий рядок в описі (Poster EN-каналу і так додає свій підпис)
     record: bool = True
     cut: bool = True
@@ -149,8 +149,6 @@ def poster_json(info: ReplayInfo | None, opts: ReplayJobOptions) -> dict:
         lines = [f"{info.vehicle}, карта {info.map_name}: {stats_uk(info)}."]
         if info.won:
             lines[0] += " Перемога!"
-        if opts.credit_author and info.player:
-            lines.append(f"Реплей гравця {info.player}.")
         if opts.footer.strip():
             lines.append(opts.footer.strip())
         desc = "\n".join(lines)

@@ -307,7 +307,7 @@ class ReplaysBotTest(unittest.TestCase):
             self.assertTrue(self.rb.start(manual=True).startswith("🎬 Починаю запис: 1"))
             self.rb.thread.join(5)
         self.assertEqual(calls[0][0], "Telegram-бот")
-        self.assertIn("День 1 · Ветеран, бойовий медик", calls[0][1])
+        self.assertEqual(calls[0][1], "")                        # без заклику й номера дня
         self.assertIn("🏁 Готово: записано 1", self.bot.sent[-1][0])
         import os
         lock = replay_state.lock_path(self.d / "replays")

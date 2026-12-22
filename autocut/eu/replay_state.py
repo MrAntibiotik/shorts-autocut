@@ -12,8 +12,8 @@ from pathlib import Path
 
 from autocut.core.config import work_dir
 
-DEFAULT_CTA = "День {day} · Ветеран, бойовий медик — на шляху до 1000 підписників. Підпишись 🛡️♥️"
-OLD_CTAS = ("Ukrainian veteran",)    # англійський заклик (коли шортси йшли на EU-канал) — замінюється сам
+DEFAULT_CTA = ""                     # рішення користувача: без заклику й номера дня на шортсах з реплеїв
+OLD_CTAS = ("Ukrainian veteran", "Ветеран, бойовий медик — на шляху")   # колишні типові заклики — прибираються самі
 DEFAULTS = {
     "downloads_dir": str(Path.home() / "Downloads"),
     "min_damage": 4000, "min_kills": 0, "min_assist": 0,
@@ -24,7 +24,7 @@ DEFAULTS = {
     "record_dir": "",            # порожньо — …\\Контент\\EU-канал\\Записи реплеїв
     "keep_records_days": 3,      # записи реплеїв (OBS) старші за N днів видаляються самі; 0 — не видаляти
     "instant": True,             # запис одразу після скачування реплею (без очікування)
-    "load_s": 60, "click_s": 55, "cta": DEFAULT_CTA, "day_n": 1, "credit": True,
+    "load_s": 60, "click_s": 55, "cta": DEFAULT_CTA, "day_n": 1, "credit": False,
     "do_record": True, "do_cut": True,
     "sort": "date", "version": "", "idle_min": 3,
     "site": "wot-record",        # звідки список боїв у боті: «wot-record» або «wotlytics» (сервер EU)
@@ -50,7 +50,7 @@ def _load(settings: dict) -> dict:
 
 
 def load(settings: dict) -> dict:
-    """Збережені налаштування; англійський заклик з часів EU-каналу → український (шортси тепер в основний канал)."""
+    """Збережені налаштування; колишній типовий заклик («День N · …») прибирається — свій заклик лишається."""
     raw = _load(settings)
     if any(w in str(raw.get("cta") or "") for w in OLD_CTAS):
         raw["cta"] = DEFAULT_CTA
