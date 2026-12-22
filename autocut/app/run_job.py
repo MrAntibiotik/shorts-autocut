@@ -69,12 +69,13 @@ class Heartbeat(threading.Thread):
     def run(self):
         while not self.stop:
             try:
-                write_status(self.settings, stage=self.info.get("stage", ""), percent=self.info.get("percent", 0))
+                if (read_status(self.settings) or {}).get("status") == "running":   # «готово» / помилку не чіпаємо
+                    write_status(self.settings, stage=self.info.get("stage", ""), percent=self.info.get("percent", 0))
             except Exception:
                 pass
             t = time.time() + self.every
             while not self.stop and time.time() < t:      # зупинка — одразу, а не через 10 с
-                time.sleep(0.2)
+                time.sleep(min(0.2, self.every))
 
 
 class QueueHandler(logging.Handler):

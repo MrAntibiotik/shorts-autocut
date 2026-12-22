@@ -10,6 +10,7 @@ from __future__ import annotations
 import json
 import math
 import re
+import threading
 import time
 from pathlib import Path
 
@@ -154,23 +155,44 @@ def jobs_dir(settings: dict) -> Path:
     return d
 
 
+_status_lock = threading.Lock()   # обробка і «серцебиття» пишуть статус з різних потоків
+
+
+def _write_whole(p: Path, text: str) -> None:
+    """Файл одразу повністю (бот не прочитає половину): тимчасовий файл → заміна.
+    У Windows заміна не вдається, поки файл відкрито на читання, — тоді кілька спроб, потім звичайний запис."""
+    tmp = p.with_name(p.name + ".tmp")
+    tmp.write_text(text, encoding="utf-8")
+    for _ in range(5):
+        try:
+            tmp.replace(p)
+            return
+        except OSError:
+            time.sleep(0.05)
+    p.write_text(text, encoding="utf-8")
+    tmp.unlink(missing_ok=True)
+
+
 def write_status(settings: dict, **fields) -> None:
     d = jobs_dir(settings)
-    cur = read_status(settings) or {}
-    cur.update(fields)
-    cur["heartbeat"] = int(time.time())
-    (d / "latest.json").write_text(json.dumps(cur, ensure_ascii=False, indent=2), encoding="utf-8")
-    write_lua(d / "latest.lua", cur)
+    with _status_lock:
+        cur = read_status(settings) or {}
+        cur.update(fields)
+        cur["heartbeat"] = int(time.time())
+        _write_whole(d / "latest.json", json.dumps(cur, ensure_ascii=False, indent=2))
+        write_lua(d / "latest.lua", cur)
 
 
 def read_status(settings: dict) -> dict | None:
     p = jobs_dir(settings) / "latest.json"
     if not p.exists():
         return None
-    try:
-        return json.loads(p.read_text(encoding="utf-8"))
-    except Exception:
-        return None
+    for _ in range(3):                    # рідкісний збіг із записом — ще раз
+        try:
+            return json.loads(p.read_text(encoding="utf-8"))
+        except Exception:
+            time.sleep(0.05)
+    return None
 
 
 def describe_event(e: Event) -> str:

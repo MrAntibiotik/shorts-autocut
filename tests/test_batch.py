@@ -125,28 +125,49 @@ class CliHeartbeatTest(unittest.TestCase):
 
     def test_heartbeat_during_long_stage(self):
         from autocut.app import run_job
-        from autocut.core.resolve_export import read_status, write_status
-        beats = []
+        from autocut.core.resolve_export import read_status
+        settings = self.settings
+        real = run_job.write_status
+        calls = []
 
         class SlowJob:
-            def __init__(self, settings, opts, progress):
+            def __init__(self, s, opts, progress):
                 self.p = progress
 
             def run(self):
-                write_status(self_settings, status="running", stage="Розпізнавання екрану", percent=10)
+                real(settings, status="running", stage="Розпізнавання екрану", percent=10)
                 self.p.set_stage("Розпізнавання екрану", 0.1, 0.5)
                 self.p.report(0.5)
-                for _ in range(3):
-                    time.sleep(0.15)
-                    beats.append(read_status(self_settings)["heartbeat"])
+                time.sleep(0.5)                                  # довгий етап без нових етапів
                 return {"job_dir": "x"}
 
-        self_settings = self.settings
-        with mock.patch.object(run_job, "Job", SlowJob), mock.patch.object(run_job.time, "time",
-                                                                           side_effect=_clock()):
-            self.assertEqual(run_job.run_cli(self.settings, object(), hb_every=0.05), 0)
-        self.assertGreater(beats[-1], beats[0])                 # статус живий
-        self.assertEqual(read_status(self.settings)["percent"], 35)
+        with mock.patch.object(run_job, "Job", SlowJob), \
+             mock.patch.object(run_job, "write_status", side_effect=lambda *a, **k: (calls.append(k), real(*a, **k))):
+            self.assertEqual(run_job.run_cli(settings, object(), hb_every=0.05), 0)
+        self.assertGreaterEqual(len(calls), 3)                   # статус оновлювався сам
+        st = read_status(settings)
+        self.assertEqual((st["status"], st["percent"]), ("running", 35))
+
+    def test_heartbeat_keeps_done(self):
+        from autocut.app import run_job
+        from autocut.core.resolve_export import read_status, write_status
+        settings = self.settings
+
+        class QuickJob:
+            def __init__(self, s, opts, progress):
+                self.p = progress
+
+            def run(self):
+                write_status(settings, status="running", stage="Рендер", percent=90)
+                self.p.set_stage("Рендер", 0.9, 0.1)
+                write_status(settings, status="done", stage="готово", percent=100)
+                time.sleep(0.2)
+                return {"job_dir": "x"}
+
+        with mock.patch.object(run_job, "Job", QuickJob):
+            run_job.run_cli(settings, object(), hb_every=0.05)
+        st = read_status(settings)
+        self.assertEqual((st["status"], st["stage"], st["percent"]), ("done", "готово", 100))
 
     def test_unexpected_error_written(self):
         from autocut.app import run_job
@@ -165,13 +186,3 @@ class CliHeartbeatTest(unittest.TestCase):
         self.assertEqual(st["status"], "error")
         self.assertIn("CUDA", st["message"])
 
-
-def _clock():
-    """Годинник, що йде вперед на 1 с при кожному виклику (heartbeat — цілі секунди)."""
-    t = [1_000_000.0]
-
-    def tick():
-        t[0] += 1
-        return t[0]
-    while True:
-        yield tick()
