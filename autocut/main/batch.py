@@ -111,11 +111,29 @@ def job_cmd(rec: Path) -> list[str]:
     return [str(exe), str(ROOT / "tools" / "run_job.py"), "--auto", "--cli", str(rec)]
 
 
+def cli_job_running() -> bool:
+    """Чи працює вже нарізка без вікна (run_job.py --cli). Потрібно після перезапуску бота (оновлення):
+    стрім, який різався, доробляється сам, і його не можна запускати вдруге паралельно."""
+    if os.name != "nt":
+        return False
+    try:
+        out = subprocess.run(["powershell", "-NoProfile", "-Command",
+                              "Get-CimInstance Win32_Process -Filter \"Name like 'python%'\" | "
+                              "ForEach-Object { $_.CommandLine }"],
+                             capture_output=True, text=True, timeout=30, creationflags=_NO_WINDOW).stdout or ""
+    except Exception as e:  # noqa: BLE001
+        log.debug("Список процесів: %s", e)
+        return False
+    return any("run_job.py" in line and "--cli" in line for line in out.splitlines())
+
+
 def processing_busy(settings: dict) -> bool:
-    """Іде інша обробка (вікно програми)."""
+    """Іде інша обробка: у вікні програми або нарізка, що лишилась від попереднього запуску бота."""
     from autocut.core.resolve_export import read_status
     st = read_status(settings) or {}
-    return st.get("status") == "running" and time.time() - float(st.get("heartbeat") or 0) < 120
+    if st.get("status") == "running" and time.time() - float(st.get("heartbeat") or 0) < 120:
+        return True
+    return cli_job_running()
 
 
 class BatchRunner:
@@ -179,7 +197,9 @@ class BatchRunner:
             n = total - len(files) + 1
             self.current = rec.name
             ok = False
-            if rec.exists():
+            if rec.name.casefold() in processed_names(self.settings):   # уже нарізано (напр. до перезапуску бота)
+                ok = True
+            elif rec.exists():
                 self.notify(f"✂ Нарізаю стрім {n} з {total}: {rec.name}")
                 log.info("Пакетна нарізка %d/%d: %s", n, total, rec)
                 try:

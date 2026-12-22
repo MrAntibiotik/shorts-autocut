@@ -186,3 +186,26 @@ class CliHeartbeatTest(unittest.TestCase):
         self.assertEqual(st["status"], "error")
         self.assertIn("CUDA", st["message"])
 
+
+
+class ResumeTest(BatchTest):
+    def test_already_done_not_cut_again(self):
+        files = batch.unprocessed(self.settings)
+        batch.save_queue(self.settings, {"files": [str(f) for f in files], "done": [], "failed": []})
+        ran = []
+        r = batch.BatchRunner(self.settings, run=lambda p: ran.append(p.name) or 0)
+        done = {"recordings": [{"path": str(files[0])}]}               # перший дорізався, поки бот перезапускався
+        with mock.patch.object(tb, "load_job", return_value=done):
+            r.start()
+            r.thread.join(5)
+        self.assertEqual(ran, [files[1].name])
+
+    def test_waits_for_leftover_cli_job(self):
+        self.p4.stop()
+        try:
+            with mock.patch.object(batch, "cli_job_running", return_value=True):
+                self.assertTrue(batch.processing_busy(self.settings))
+            with mock.patch.object(batch, "cli_job_running", return_value=False):
+                self.assertFalse(batch.processing_busy(self.settings))
+        finally:
+            self.p4.start()
