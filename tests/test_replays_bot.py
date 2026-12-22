@@ -476,7 +476,7 @@ class ReplaysBotTest(unittest.TestCase):
         last = [c for c in self.bot.api.calls if c[0] == "editMessageText"][-1][1]
         self.assertEqual(last["message_id"], mid)
         for line in ("✅ OBS — OBS готовий", "✅ Запис бою — rec.mkv", "✅ Нарізка — шортсів: 1",
-                     "✅ Передача в Poster", "⏳ Публікація — Poster EN-каналу поставить"):
+                     "✅ Передача в Poster", "⏳ Публікація — Poster (основний канал) поставить"):
             self.assertIn(line, last["text"])
         # помилка на етапі — ❌ з причиною і окреме сповіщення
         rp2 = make_replay(self.d / "card2.wotreplay")
@@ -622,9 +622,9 @@ class ReplaysBotTest(unittest.TestCase):
             self.rb.on_eu_short(mp4, info)
         method, kw = files[-1]
         self.assertEqual(method, "sendVideo")                        # саме відео, а не лише текст
-        self.assertIn("🇬🇧 EU: готовий шортс", kw["caption"])
+        self.assertIn("🎮 Готовий шортс з реплею", kw["caption"])
         self.assertIn("Leopard1", kw["caption"])
-        self.assertIn("У черзі EU-каналу Poster", kw["caption"])
+        self.assertIn("У черзі Poster (основний канал)", kw["caption"])
         key = buttons(kw["reply_markup"])[0]["callback_data"].split(":", 1)[1]
         self.assertIn("Прибрано", self.rb.on_callback({"message": {"message_id": 50}}, f"eudel:{key}"))
         self.assertFalse(mp4.exists() or mp4.with_suffix(".json").exists())   # з черги Poster EU — прибрано

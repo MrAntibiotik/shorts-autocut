@@ -44,6 +44,15 @@ def _res(p: Path) -> Path:
         return Path(p)
 
 
+def is_en_channel_folder(folder: Path) -> bool:
+    """True, якщо folder — папка EN/EU-каналу Poster або всередині неї (тепер це канал брата)."""
+    en = channel_ready("en")
+    if en is None:
+        return False
+    f, e = _res(folder), _res(en)
+    return f == e or e in f.parents
+
+
 def is_main_channel_folder(folder: Path) -> bool:
     """True, якщо folder — папка основного каналу Poster або всередині неї (туди реплеї класти не можна).
     Папка EN-каналу може лежати всередині папки програми Poster, але не всередині ready основного каналу."""

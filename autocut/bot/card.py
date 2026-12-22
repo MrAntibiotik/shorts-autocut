@@ -47,7 +47,7 @@ def eu_lines(bot) -> list[str]:
     rb = getattr(bot, "replays", None)
     if rb is None:
         return []
-    out = ["", "🇬🇧 EU-канал (реплеї)"]
+    out = ["", "🎮 Реплеї → шортси (основний канал)"]
     try:
         st = rb.state()
         from autocut.eu.replay_state import busy
@@ -56,11 +56,11 @@ def eu_lines(bot) -> list[str]:
     except Exception:  # noqa: BLE001
         pass
     try:
-        from autocut.eu.poster_link import channel_ready
-        d = channel_ready("en")
+        from autocut.eu.poster_link import main_ready
+        d = main_ready()
         if d is not None and d.is_dir():
-            n = sum(1 for p in d.rglob("*.mp4"))
-            out.append(f"  📤 Чекають у Poster EU: {n}")
+            n = sum(1 for p in d.rglob("replay_*.mp4"))
+            out.append(f"  📤 Шортсів з реплеїв чекають у Poster (основний канал): {n}")
     except Exception:  # noqa: BLE001
         pass
     return out

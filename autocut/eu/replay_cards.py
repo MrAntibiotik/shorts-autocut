@@ -135,7 +135,7 @@ class Cards:
                         self.bot.send(f"🎥 Запис почався: {c['head'][2:]}")
                 if stage == "post" and state == "done":
                     c["st"]["pub"] = "run"
-                    c["det"]["pub"] = "Poster EN-каналу поставить у найближчий слот і надішле перед публікацією"
+                    c["det"]["pub"] = "Poster (основний канал) поставить у найближчий слот і надішле перед публікацією"
                     # саме відео надсилає ReplaysBot.on_eu_short — окремий текст «готово» не дублюємо
                 if stage in ("cut", "post") and state == "skip" and c["st"].get("pub", "wait") == "wait":
                     c["st"]["pub"] = "skip"

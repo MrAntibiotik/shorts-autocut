@@ -20,6 +20,7 @@ import urllib.request
 from pathlib import Path
 
 from autocut.eu.replay_filter import build_url, load_filters
+from autocut.eu import replay_wotlytics as WL
 from autocut.eu.replay_state import Busy, busy, cta_text, effective, load, save
 
 log = logging.getLogger("replays")
@@ -55,6 +56,13 @@ def fmt_n(v: int) -> str:
 NATION_SHORT = {"0": "СРСР", "1": "Німеччина", "2": "США", "3": "Китай", "4": "Франція", "5": "Британія",
                 "6": "Японія", "7": "Чехословаччина", "8": "Швеція", "9": "Польща", "10": "Італія"}
 MAX_FILE = 20 * 1024 * 1024        # Bot API віддає файли до 20 МБ (реплеї — 1–5 МБ)
+
+
+SITES = {"wot-record": "wot-record.com", "wotlytics": "wotlytics.com (EU)"}
+
+
+def is_wl(st: dict) -> bool:
+    return st.get("site") == "wotlytics"
 
 
 def _toggle(lst: list, v: str) -> list:
@@ -135,7 +143,6 @@ class ReplaysBot:
     # -------------------------------------------------------------- меню
     def text(self, st: dict) -> str:
         sel = st.get("wr_sel") or {}
-        sorts = {o["value"]: o["label"] for o in load_filters().get("sorts", [])}
         parts = []
         if sel.get("tier"):
             parts.append("рівень " + ", ".join(sorted(sel["tier"], key=int)))
@@ -169,9 +176,10 @@ class ReplaysBot:
             no_game += (f"⚠️ {'Ваша гра' if src == 'ваша гра' else 'Вибрана версія'} — {ver}, а на сайті такої версії "
                         f"немає (найновіша там {newest}). Список показую без фільтра версії; реплеї з сайту у вашій грі "
                         "можуть не відкритися — бот відхилятиме їх як «інша версія гри».\n")
-        return ("🇬🇧 EU-канал · шортси з реплеїв (у твій канал не потрапляють)\n\n"
+        return ("🎮 Шортси з реплеїв → основний канал (YouTube, Instagram…) через Poster\n\n"
                 f"Фільтр: {' · '.join(parts) or 'усі бої'}\n"
-                f"Сортування: {sorts.get(st.get('sort') or 'date', st.get('sort'))} · версія: "
+                f"Сайт: {SITES.get(st.get('site') or 'wot-record', st.get('site'))}\n"
+                f"Сортування: {self.sort_label(st)} · версія: "
                 f"{ver + ' (' + self.version_info(st)[2] + ')' if ver else 'будь-яка'}\n"
                 f"Беру бої: {limits}\n"
                 f"{no_game}"
@@ -180,6 +188,12 @@ class ReplaysBot:
                 "(або скачайте на ПК — вкладка забере з «Завантажень»). "
                 + (f"Запис почнеться сам через {idle} хв без нових реплеїв або кнопкою." if idle else
                    "Запис — кнопкою «🎬 Записати зібрані»."))
+
+    def sort_label(self, st: dict) -> str:
+        if is_wl(st):
+            return dict(WL.SORTS).get(st.get("wl_sort") or "recent", "Нові")
+        sorts = {o["value"]: o["label"] for o in load_filters().get("sorts", [])}
+        return sorts.get(st.get("sort") or "date", st.get("sort") or "Нові")
 
     def markup(self, st: dict) -> dict:
         sel = st.get("wr_sel") or {}
@@ -199,8 +213,7 @@ class ReplaysBot:
                 rows.append(row)
             rows.append([b("⬅ Готово", "v:main")])
             return {"inline_keyboard": rows}
-        sorts = load_filters().get("sorts", [])
-        sort_label = next((o["label"] for o in sorts if o["value"] == st.get("sort")), "Нові")
+        sort_label = self.sort_label(st)
         n_nat = len(sel.get("nation") or [])
         md, ma = int(st.get("min_damage") or 0), int(st.get("min_assist") or 0)
         rows = [
@@ -210,8 +223,9 @@ class ReplaysBot:
             [b(f"🌍 Нації{f' ({n_nat})' if n_nat else ''}", "v:nation"), b(f"↕ {sort_label}", "s")],
             [b(f"💥 Шкода від {fmt_n(md) if md else '—'}", "ask:min_damage"),
              b(f"🔦 Засвіт від {fmt_n(ma) if ma else '—'}", "ask:min_assist")],
+            [b(f"🌐 Сайт: {'wotlytics' if is_wl(st) else 'wot-record'}", "site")],
             [b("📋 Бої за фільтром", "list:1"),
-             {"text": "🌐 Відкрити на сайті", "url": build_url(self.selection(st), sort=st.get("sort") or "date")}],
+             {"text": "🌐 Відкрити на сайті", "url": self.list_url(st)}],
             [b(f"🎬 EU: записати й нарізати зібрані ({self.pending(st)})", "go")],
             *([[b(f"♻ Не вдалися ({n_bad}) — повторити", "probs")]] if (n_bad := self.n_problems(st)) else []),
             [b("🔄 Оновити цей екран", "ref"), b("♻ Скинути фільтр", "r")],
@@ -255,6 +269,14 @@ class ReplaysBot:
             self.update(wr_sel=sel)
         elif kind == "v":
             self.view = val or "main"
+        elif kind == "site":
+            self.update(site="wot-record" if is_wl(st) else "wotlytics")
+            self.listing = {}
+            toast = "Сайт: " + ("wot-record.com" if is_wl(st) else "wotlytics.com (сервер EU)")
+        elif kind == "s" and is_wl(st):
+            keys = [k for k, _ in WL.SORTS]
+            cur = st.get("wl_sort") or "recent"
+            self.update(wl_sort=keys[(keys.index(cur) + 1) % len(keys)] if cur in keys else keys[0])
         elif kind == "s":
             sorts = [o["value"] for o in load_filters().get("sorts", [])] or ["date"]
             cur = st.get("sort") or "date"
@@ -299,7 +321,7 @@ class ReplaysBot:
         elif kind == "dl":
             return self.download(val, msg)
         elif kind == "r":
-            self.update(wr_sel={}, sort="date", min_damage=0, min_assist=0)
+            self.update(wr_sel={}, sort="date", wl_sort="recent", min_damage=0, min_assist=0)
             toast = "♻ Фільтр скинуто"
         elif kind == "go":
             toast = self.start(manual=True)
@@ -416,12 +438,15 @@ class ReplaysBot:
         return it["damage"] >= md
 
     def list_url(self, st: dict) -> str:
+        if is_wl(st):            # версію — лише вибрану вами (найновішу wot-record сайт може ще не мати)
+            return WL.list_url(st.get("wr_sel") or {}, st.get("wl_sort") or "recent", st.get("version") or "")
         return build_url(self.selection(st), sort=st.get("sort") or "date")
 
     def has(self, rid: str) -> bool:
         """Чи є реплей у папці реплеїв зараз (видалили файл — можна скачати знову)."""
         d = Path(self.state()["replays_dir"])
-        found = any(d.glob(f"wr_{rid}_*.wotreplay")) if d.is_dir() else False
+        mask = f"wl_{rid[2:]}_*.wotreplay" if rid.startswith("wl") else f"wr_{rid}_*.wotreplay"
+        found = any(d.glob(mask)) if d.is_dir() else False
         if not found:
             self.got.discard(rid)
         return found
@@ -429,7 +454,7 @@ class ReplaysBot:
     def list_text(self) -> str:
         L = self.listing
         from autocut.eu.replay_site import line
-        lines = [f"📋 Бої з wot-record.com — сторінка {L['page']}"]
+        lines = [f"📋 Бої з {L.get('site') or 'wot-record.com'} — сторінка {L['page']}"]
         if L["hidden"]:
             lines.append(f"(сховано слабших за пороги: {L['hidden']})")
         lines.append("")
@@ -463,12 +488,16 @@ class ReplaysBot:
         st = self.state()
         url = self.list_url(st)
         try:
-            items = fetch_list(url, page)
+            if is_wl(st):
+                items = WL.filter_items(WL.fetch_list(url, page), st.get("wr_sel") or {})
+            else:
+                items = fetch_list(url, page)
         except SiteError as e:
             self.bot.send(f"❌ Список не завантажився: {e}.")
             return "Не вдалося"
         good = [it for it in items if self.passes(it, st)]
-        self.listing = {"page": page, "items": good, "url": url, "hidden": len(items) - len(good)}
+        self.listing = {"page": page, "items": good, "url": url, "hidden": len(items) - len(good),
+                        "site": "wotlytics.com" if is_wl(st) else "wot-record.com"}
         if msg:
             try:
                 self.bot.api.call("editMessageText", chat_id=self.bot.owner, message_id=msg["message_id"],
@@ -486,16 +515,23 @@ class ReplaysBot:
         from autocut.eu.replay_site import SiteError, download
         if self.has(rid):
             return "✅ Уже скачано"
-        if not rid.isdigit():
+        wl = rid.startswith("wl")
+        if not (rid[2:] if wl else rid).isdigit():
             return "?"
         it = next((x for x in self.listing.get("items", []) if x["id"] == rid), {})
-        site = re.match(r"https?://[^/]+", self.listing.get("url") or self.list_url(self.state())).group(0)
         try:
-            data = download(site, rid, referer=f"{site}/replay/{rid}/{it.get('slug', '')}")
+            if wl:
+                if not it.get("slug"):
+                    return "Список застарів — відкрийте «📋 Бої» ще раз"
+                data = WL.download(it["slug"])
+            else:
+                site = re.match(r"https?://[^/]+", self.listing.get("url") or self.list_url(self.state())).group(0)
+                data = download(site, rid, referer=f"{site}/replay/{rid}/{it.get('slug', '')}")
         except SiteError as e:
             self.bot.send(f"❌ #{rid}: {e}.")
             return "Не вдалося"
-        name = f"wr_{rid}_{it.get('tank', '')}_{it.get('map', '')}.wotreplay"
+        prefix = f"wl_{rid[2:]}" if wl else f"wr_{rid}"
+        name = f"{prefix}_{it.get('tank', '')}_{it.get('map', '')}.wotreplay"
         if self.accept(name, data):
             self.got.add(rid)
         if msg and self.listing:
@@ -543,8 +579,8 @@ class ReplaysBot:
         key = str(len(self.eu_shorts))
         self.eu_shorts[key] = str(p)
         in_poster = p.parent.name.lower() == "wot"        # копія в черзі Poster EU: <папка каналу>\\WoT\\
-        cap = (f"🇬🇧 EU: готовий шортс\n{Cards.head(info)[2:]}\n"
-               + ("📤 У черзі EU-каналу Poster — він поставить його в розклад і надішле перед публікацією."
+        cap = (f"🎮 Готовий шортс з реплею\n{Cards.head(info)[2:]}\n"
+               + ("📤 У черзі Poster (основний канал) — він поставить його в розклад і надішле перед публікацією."
                   if in_poster else f"📁 {p.parent}"))
         kb = {"inline_keyboard": [[{"text": "🗑 Не публікувати", "callback_data": f"F|eudel:{key}"}]]}
         try:
@@ -564,13 +600,13 @@ class ReplaysBot:
         path = (getattr(self, "eu_shorts", {}) or {}).get(key)
         self.bot.delete_msg(msg.get("message_id"))
         if not path:
-            return "Не знайшов цей шортс (бот перезапускався) — приберіть його в боті Poster EU"
+            return "Не знайшов цей шортс (бот перезапускався) — приберіть його в боті Poster"
         p = Path(path)
         if p.parent.name.lower() != "wot":               # не копія в черзі Poster — нічого не чіпаємо
             return "Цей шортс не в черзі Poster"
         for f in (p, p.with_suffix(".json")):
             f.unlink(missing_ok=True)
-        return "🗑 Прибрано з черги EU-каналу — не публікуватиметься"
+        return "🗑 Прибрано з черги Poster — не публікуватиметься"
 
     KIND_ICON = {"failed": "⏺ не записався", "lost": "📼 запис зник", "uncut": "✂ шортса немає"}
 
@@ -827,7 +863,7 @@ class ReplaysBot:
             self.bot.send(f"⚠️ Шортси з реплеїв не віддано в EN-канал: {e}")
             return 0
         if caught:
-            self.bot.send(f"🇬🇧 EU: у чергу EU-каналу Poster віддано {len(caught)} шортсів з реплеїв, змонтованих раніше "
+            self.bot.send(f"🎮 У чергу Poster (основний канал) віддано {len(caught)} шортсів з реплеїв, змонтованих раніше "
                           "(тоді папку EU-каналу ще не було видно). У твій канал вони не потрапляють.")
         return len(caught)
 

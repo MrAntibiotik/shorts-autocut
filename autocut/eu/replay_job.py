@@ -1,8 +1,8 @@
-"""Повний цикл для реплеїв: скачати → записати (гра + OBS) → нарізати → покласти в папку EN-каналу Poster.
+"""Повний цикл для реплеїв: скачати → записати (гра + OBS) → нарізати → покласти в папку основного каналу Poster.
 
 Кожен готовий шортс кладеться в <папка публікації>/WoT/ разом із json для Poster:
 назва й опис англійською з даних реплею («Leopard1 — 7,412 damage on Prokhorovka 🔥»),
-хештеги, статус ready_to_post. Далі Poster EN-каналу сам ставить шортс у розклад.
+хештеги, статус ready_to_post. Далі Poster основного каналу сам ставить шортс у розклад.
 """
 
 from __future__ import annotations
@@ -159,8 +159,8 @@ def poster_json(info: ReplayInfo | None, opts: ReplayJobOptions) -> dict:
     return {
         "status": "ready_to_post",
         "game": GAME_FOLDER,
-        "source": "replay",
-        "channel": "en",            # лише для EN/EU-каналу: основний канал Poster такі шортси не бере
+        "source": "wot_replay",     # не «replay»: так Poster позначав шортси EN-каналу
+        "channel": "",              # основний канал Poster (EU-проєкт тепер канал брата — туди не віддаємо)
         "replay": info.to_dict() if info else None,
         "youtube": {"title": title, "description": desc, "tags": [t.lstrip("#") for t in tags], "hashtags": tags},
         "tiktok": {"caption": f"{title} {line}"},
@@ -169,16 +169,15 @@ def poster_json(info: ReplayInfo | None, opts: ReplayJobOptions) -> dict:
 
 
 def target_dir(opts: ReplayJobOptions) -> Path | None:
-    """Куди класти шортси з реплеїв: папка з налаштувань «Реплеїв» або (порожньо) — папка EN-каналу,
-    яку повідомив Poster. Папку основного каналу — ніколи: це різний контент."""
-    from autocut.eu.poster_link import channel_ready, is_main_channel_folder
-    d = Path(opts.publish_dir) if opts.publish_dir else channel_ready("en")
-    if d is None:
-        return None
-    if is_main_channel_folder(d):
-        raise RuntimeError(f"«{d}» — папка ОСНОВНОГО каналу Poster. Шортси з реплеїв туди не кладу "
-                           "(різний контент). Вкажіть у «Реплеях» папку EN-каналу або залиште поле порожнім.")
-    return d
+    """Куди класти шортси з реплеїв: папка з налаштувань «Реплеїв» або (порожньо) — папка ОСНОВНОГО каналу
+    Poster (YouTube, Instagram…). Рішення користувача: EU-проєкт Poster тепер канал брата — туди не віддаємо,
+    навіть якщо раніше в налаштуваннях була вказана його папка."""
+    from autocut.eu.poster_link import is_en_channel_folder, main_ready
+    d = Path(opts.publish_dir) if opts.publish_dir else None
+    if d is not None and is_en_channel_folder(d):
+        log.info("Папка «%s» — EU-проєкту Poster (канал брата): шортси з реплеїв іду в основний канал", d)
+        d = None
+    return d if d is not None else main_ready()
 
 
 def publish(mp4: Path, info: ReplayInfo | None, opts: ReplayJobOptions, rid: str) -> Path | None:
@@ -217,11 +216,47 @@ def _mark_published(mp4: Path) -> None:
     f.write_text(json.dumps(sorted(done), ensure_ascii=False, indent=1), encoding="utf-8")
 
 
+def move_from_en_channel(opts: ReplayJobOptions) -> list[Path]:
+    """Шортси з реплеїв, що ще чекають у черзі EU-проєкту Poster (тепер канал брата), — в основний канал.
+    Poster EU сам прибере їх зі своєї черги (файлу більше немає), основний — візьме як нові."""
+    from autocut.eu.poster_link import channel_ready
+    en, root = channel_ready("en"), target_dir(opts)
+    if en is None or root is None or not (en / GAME_FOLDER).is_dir():
+        return []
+    out = []
+    for mp4 in sorted((en / GAME_FOLDER).glob("replay_*.mp4")):
+        js = mp4.with_suffix(".json")
+        try:
+            data = json.loads(js.read_text(encoding="utf-8")) if js.exists() else {}
+        except (OSError, ValueError):
+            data = {}
+        if data.get("source") not in (None, "replay", "wot_replay"):
+            continue                                    # не наш шортс — не чіпаємо
+        d = root / GAME_FOLDER
+        d.mkdir(parents=True, exist_ok=True)
+        if data:
+            data.update(source="wot_replay", channel="")
+            (d / js.name).write_text(json.dumps(data, ensure_ascii=False, indent=2), encoding="utf-8")
+        part = d / f"{mp4.name}.part"
+        shutil.copy2(mp4, part)
+        part.replace(d / mp4.name)
+        mp4.unlink(missing_ok=True)
+        js.unlink(missing_ok=True)
+        log.info("Перенесено з черги EU-проєкту в основний канал: %s", mp4.name)
+        out.append(d / mp4.name)
+    return out
+
+
 def publish_unpublished(settings: dict, opts: ReplayJobOptions) -> list[Path]:
-    """Шортси з реплеїв, які змонтувались, але не потрапили в Poster (папку EN-каналу не було вказано
-    або Poster ще не повідомив її) — віддаємо зараз. Повертає нові шляхи в папці EN-каналу."""
+    """Шортси з реплеїв, які змонтувались, але не потрапили в Poster (папки не було видно), і ті, що лишились
+    у черзі EU-проєкту, — в основний канал зараз. Повертає нові шляхи в папці основного каналу."""
     if target_dir(opts) is None:
         return []
+    try:
+        moved = move_from_en_channel(opts)
+    except OSError as e:
+        log.warning("Перенесення з черги EU-проєкту: %s", e)
+        moved = []
     out_root = replays_output_dir(settings)
     try:
         done = set(json.loads(_published_file(out_root).read_text(encoding="utf-8")))
@@ -233,7 +268,7 @@ def publish_unpublished(settings: dict, opts: ReplayJobOptions) -> list[Path]:
             videos[str(Path(marker.read_text(encoding="utf-8").strip()).resolve())] = marker.with_suffix(".wotreplay")
         except OSError:
             continue
-    out = []
+    out = list(moved)
     for jf in sorted(out_root.glob("job_*/job.json")):
         try:
             job = json.loads(jf.read_text(encoding="utf-8"))
@@ -322,7 +357,7 @@ def run(settings: dict, opts: ReplayJobOptions, rec_opts=None, progress=None, ca
     from autocut.eu.replay_state import running
     replays = [Path(p) for p in opts.only] if opts.only else pending_replays(opts.replays_dir)
     summary = {"replays": len(replays), "recorded": 0, "shorts": [], "published": [], "errors": []}
-    try:   # змонтовані раніше, але не віддані в Poster — у чергу EN-каналу
+    try:   # змонтовані раніше, але не віддані в Poster — у чергу основного каналу
         summary["published"] += [str(p) for p in publish_unpublished(settings, opts)]
     except Exception as e:  # noqa: BLE001
         log.warning("Догнати невіддані шортси: %s", e)
@@ -433,7 +468,7 @@ def _run_all(settings, opts, rec_opts, replays, summary, progress, cancel, alive
                         summary["published"].append(str(p))
                         log.info("  → у публікацію: %s", p)
                     stage(rp, "post", "done" if p else "skip",
-                          Path(p).name if p else "папки EN-каналу немає (запустіть Poster або вкажіть її в «Реплеях») — "
+                          Path(p).name if p else "папки основного каналу Poster не видно (запустіть Poster або вкажіть її в «Реплеях») — "
                                                  "шортс в output_replays_en, віддам у чергу при наступному запуску")
                     if on_short:
                         try:
@@ -451,4 +486,4 @@ def _run_all(settings, opts, rec_opts, replays, summary, progress, cancel, alive
 
 
 __all__ = ["PROFILE_ID", "ReplayJobOptions", "retry_failed", "cleanup_recordings", "problem_replays", "prepare_retry", "cut_recording", "pending_replays", "poster_json", "publish",
-           "publish_unpublished", "target_dir", "run"]
+           "move_from_en_channel", "publish_unpublished", "target_dir", "run"]

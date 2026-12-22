@@ -209,24 +209,46 @@ class PosterHandoffTest(unittest.TestCase):
         f.parent.mkdir(parents=True, exist_ok=True)
         f.write_text(_j.dumps({"ready": str(main), "channels": {"en": {"name": "EN", "ready": str(en)}}}), encoding="utf-8")
 
-    def test_empty_folder_uses_poster_en_channel(self):
+    def test_empty_folder_uses_poster_main_channel(self):
+        """Рішення користувача: шортси з реплеїв — в основний канал Poster (EU-проєкт тепер канал брата)."""
         info = parse(make_replay(self.d / "5000001.wotreplay"))
         self._poster(self.d / "ready_main", self.d / "poster" / "channels" / "en" / "ready")
         mp4 = self.d / "battle_01_dmg_7412.mp4"
         mp4.write_bytes(b"fake")
         out = publish(mp4, info, ReplayJobOptions(replays_dir=self.d, publish_dir=None), "5000001")
-        self.assertEqual(out.parent, self.d / "poster" / "channels" / "en" / "ready" / "WoT")
-        self.assertEqual(json.loads(out.with_suffix(".json").read_text(encoding="utf-8"))["channel"], "en")
+        self.assertEqual(out.parent, self.d / "ready_main" / "WoT")
+        js = json.loads(out.with_suffix(".json").read_text(encoding="utf-8"))
+        self.assertEqual(js["channel"], "")                  # Poster основного каналу бере його як свій
+        self.assertNotEqual(js["source"], "replay")          # «replay» Poster вважав шортсом EN-каналу
 
-    def test_never_into_main_channel(self):
+    def test_never_into_en_channel(self):
+        """Навіть якщо в налаштуваннях лишилась папка EU-проєкту — туди не кладемо, лише в основний канал."""
         info = parse(make_replay(self.d / "5000001.wotreplay"))
         self._poster(self.d / "ready_main", self.d / "en_ready")
         mp4 = self.d / "battle_01_dmg_7412.mp4"
         mp4.write_bytes(b"fake")
-        for bad in (self.d / "ready_main", self.d / "ready_main" / "WoT"):
-            with self.assertRaises(RuntimeError):
-                publish(mp4, info, ReplayJobOptions(replays_dir=self.d, publish_dir=bad), "5000001")
-        self.assertFalse((self.d / "ready_main").exists() and list((self.d / "ready_main").rglob("*.mp4")))
+        for old in (self.d / "en_ready", self.d / "en_ready" / "WoT"):
+            out = publish(mp4, info, ReplayJobOptions(replays_dir=self.d, publish_dir=old), "5000001")
+            self.assertEqual(out.parent, self.d / "ready_main" / "WoT")
+        self.assertFalse((self.d / "en_ready").exists() and list((self.d / "en_ready").rglob("*.mp4")))
+        own = self.d / "my_folder"                           # своя папка в налаштуваннях — поважаємо
+        out = publish(mp4, info, ReplayJobOptions(replays_dir=self.d, publish_dir=own), "5000001")
+        self.assertEqual(out.parent, own / "WoT")
+
+    def test_leftovers_moved_out_of_en_channel(self):
+        en, main = self.d / "en_ready", self.d / "ready_main"
+        self._poster(main, en)
+        (en / "WoT").mkdir(parents=True)
+        (en / "WoT" / "replay_1_b.mp4").write_bytes(b"v1")
+        (en / "WoT" / "replay_1_b.json").write_text(json.dumps({"source": "replay", "channel": "en"}), encoding="utf-8")
+        (en / "WoT" / "brother.mp4").write_bytes(b"x")                 # чужі відео каналу брата — не чіпаємо
+        from shorts.replay_job import move_from_en_channel
+        moved = move_from_en_channel(ReplayJobOptions(replays_dir=self.d, publish_dir=None))
+        self.assertEqual(moved, [main / "WoT" / "replay_1_b.mp4"])
+        self.assertEqual((main / "WoT" / "replay_1_b.mp4").read_bytes(), b"v1")
+        js = json.loads((main / "WoT" / "replay_1_b.json").read_text(encoding="utf-8"))
+        self.assertEqual((js["channel"], js["source"]), ("", "wot_replay"))
+        self.assertEqual(sorted(p.name for p in (en / "WoT").iterdir()), ["brother.mp4"])
 
     def test_catch_up_unpublished(self):
         from shorts.replay_job import publish_unpublished
@@ -246,7 +268,7 @@ class PosterHandoffTest(unittest.TestCase):
         self.assertEqual(publish_unpublished(settings, opts), [])      # Poster ще не повідомив папку — чекаємо
         self._poster(self.d / "ready_main", self.d / "en_ready")
         got = publish_unpublished(settings, opts)
-        self.assertEqual([p.parent for p in got], [self.d / "en_ready" / "WoT"])
+        self.assertEqual([p.parent for p in got], [self.d / "ready_main" / "WoT"])
         self.assertEqual(publish_unpublished(settings, opts), [])      # вдруге не дублює
 
     def test_json_and_publish(self):

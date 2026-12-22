@@ -26,6 +26,8 @@ DEFAULTS = {
     "load_s": 60, "click_s": 55, "cta": DEFAULT_CTA, "day_n": 1, "credit": True,
     "do_record": True, "do_cut": True,
     "sort": "date", "version": "", "idle_min": 3,
+    "site": "wot-record",        # звідки список боїв у боті: «wot-record» або «wotlytics» (сервер EU)
+    "wl_sort": "recent",         # сортування на wotlytics
     "wr_sel": {"tier": ["8", "9", "10"], "mastery": ["4"]},
 }
 LOCK_STALE_S = 2 * 3600       # замок без оновлення довше — залишок від аварійного виходу

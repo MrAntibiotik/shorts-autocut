@@ -119,7 +119,7 @@ def build_replays_tab(parent: tk.Misc, settings: dict) -> tk.Frame:
     tk.Label(f, text="Реплеї → англомовні шортси", font=("Segoe UI", 15, "bold")).pack(anchor="w")
     tk.Label(f, text="Виберіть фільтр → «▶ Почати» відкриє підбірку на wot-record.com → тисніть «Download» на боях, що "
                      "сподобались. Далі все саме: реплеї забираються з «Завантажень», записуються через гру й OBS, "
-                     "нарізаються й ідуть у Poster EN-каналу. Програма працює, доки не натиснете «Зупинити».",
+                     "нарізаються й ідуть у Poster основного каналу. Програма працює, доки не натиснете «Зупинити».",
              fg="#555", wraplength=720, justify="left").pack(anchor="w", pady=(0, 6))
 
     def row(box, label, var, width=48, browse=None, show=None):
@@ -333,10 +333,10 @@ def build_replays_tab(parent: tk.Misc, settings: dict) -> tk.Frame:
              fg="#666", font=("Segoe UI", 8), wraplength=700, justify="left").pack(anchor="w")
 
     # ------------------------------------------------------------------ 3. нарізка й публікація
-    b3 = tk.LabelFrame(f, text=" 3. Нарізка й передача в Poster (EN-канал) ", padx=8, pady=6)
+    b3 = tk.LabelFrame(f, text=" 3. Нарізка й передача в Poster (основний канал) ", padx=8, pady=6)
     b3.pack(fill="x", pady=4)
-    row(b3, "Папка шортсів EN-каналу", v["publish_dir"], browse=pick_dir(v["publish_dir"]))
-    tk.Label(b3, text="Та сама папка, що в Poster → 🇬🇧 EN-канал → «Папка шортсів». Порожньо — шортси лише в output.",
+    row(b3, "Папка шортсів Poster", v["publish_dir"], browse=pick_dir(v["publish_dir"]))
+    tk.Label(b3, text="Порожньо — папка основного каналу Poster (сама). Папку EU-проєкту (канал брата) програма не використовує.",
              fg="#666", font=("Segoe UI", 8)).pack(anchor="w")
     row(b3, "Заклик у кінці шортсу", v["cta"], width=60)
     r = tk.Frame(b3)
@@ -463,7 +463,7 @@ def build_replays_tab(parent: tk.Misc, settings: dict) -> tk.Frame:
                 caught = publish_unpublished(settings, jopts)
                 if caught:
                     total["published"] += len(caught)
-                    q.put(("log", f"📤 Догнав у чергу EN-каналу: {len(caught)} шортсів, змонтованих раніше"))
+                    q.put(("log", f"📤 Догнав у чергу Poster: {len(caught)} шортсів, змонтованих раніше"))
             except Exception as e:  # noqa: BLE001
                 q.put(("log", f"⚠️ {e}"))
             while not cancel.is_set():
