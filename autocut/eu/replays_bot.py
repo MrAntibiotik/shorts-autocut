@@ -224,6 +224,7 @@ class ReplaysBot:
             [b(f"💥 Шкода від {fmt_n(md) if md else '—'}", "ask:min_damage"),
              b(f"🔦 Засвіт від {fmt_n(ma) if ma else '—'}", "ask:min_assist")],
             [b(f"🌐 Сайт: {'wotlytics' if is_wl(st) else 'wot-record'}", "site")],
+            [b("👥 Опрацювати реплеї підписників", "subs")],
             [b("📋 Бої за фільтром", "list:1"),
              {"text": "🌐 Відкрити на сайті", "url": self.list_url(st)}],
             [b(f"🎬 EU: записати й нарізати зібрані ({self.pending(st)})", "go")],
@@ -325,6 +326,9 @@ class ReplaysBot:
             toast = "♻ Фільтр скинуто"
         elif kind == "go":
             toast = self.start(manual=True)
+        elif kind == "subs":
+            threading.Thread(target=self.process_subs, daemon=True, name="subs-replays").start()
+            return "👥 Забираю з сайту схвалені реплеї підписників…"
         elif kind == "stop":
             return self.stop()
         if msg:
@@ -368,8 +372,9 @@ class ReplaysBot:
         as_chat = getattr(self.bot, "as_chat", None)
         return as_chat(self.bot.owner) if by and as_chat else contextlib.nullcontext()
 
-    def accept(self, name: str, data: bytes, by: str = "") -> bool:
-        """Перевіряє реплей (версія, дограно, пороги) і кладе в чергу. True — прийнято."""
+    def accept(self, name: str, data: bytes, by: str = "", limits: bool = True) -> bool:
+        """Перевіряє реплей (версія, дограно, пороги) і кладе в чергу. True — прийнято.
+        limits=False — без порогів шкоди / фрагів / засвіту (реплей уже схвалено вручну, напр. на сайті)."""
         st = self.state()
         replays_dir = Path(st["replays_dir"])
         replays_dir.mkdir(parents=True, exist_ok=True)
@@ -391,8 +396,9 @@ class ReplaysBot:
         tmp.write_bytes(data)
         from autocut.eu.replay_download import ImportOptions, check_replay
         opts = ImportOptions(src=replays_dir, dest=replays_dir, client_version=self.version_info(st)[1],
-                             min_damage=int(st.get("min_damage") or 0), min_kills=int(st.get("min_kills") or 0),
-                             min_assist=int(st.get("min_assist") or 0))
+                             min_damage=int(st.get("min_damage") or 0) if limits else 0,
+                             min_kills=int(st.get("min_kills") or 0) if limits else 0,
+                             min_assist=int(st.get("min_assist") or 0) if limits else 0)
         info, why = check_replay(tmp, opts)
         if why:
             tmp.unlink(missing_ok=True)
@@ -568,11 +574,74 @@ class ReplaysBot:
 
     EU_SHORT_TTL = 24 * 3600                 # відео готового шортса EU — у чаті добу, далі зникає саме
 
+    # -------------------------------------------------------------- реплеї підписників з сайту (лише на натискання)
+    KEY_HELP = ("🔑 Щоб Різак бачив реплеї підписників, один раз додайте ключ на сайт:\n"
+                "1. vercel.com → проєкт сайту → Settings → Environment Variables.\n"
+                "2. Name: <code>RIZAK_KEY</code>, Value: <code>{key}</code> (торкніться — скопіюється).\n"
+                "3. Save, потім Deployments → «⋯» біля останнього → Redeploy.\n"
+                "Після цього знову «👥 Опрацювати реплеї підписників». Ключ — секрет: нікому не пересилайте.")
+
+    def process_subs(self) -> None:
+        """«👥 Опрацювати реплеї підписників»: схвалені на сайті й ще не нарізані — скачати і в чергу запису."""
+        from autocut.bot.telegram_bot import save_cfg
+        from autocut.eu import site_replays as SR
+        cfg = self.bot.cfg
+        key, _new = SR.ensure_key(cfg, save_cfg)
+        rdir = Path(self.state()["replays_dir"])
+        try:
+            items = SR.feed(cfg, key)
+        except SR.KeyError_:
+            self.bot.send(self.KEY_HELP.format(key=key), ttl=3600, html=True)
+            return
+        except Exception as e:  # noqa: BLE001
+            self.bot.send(f"⚠️ Сайт з реплеями підписників недоступний: {e}")
+            return
+        taken = set(SR.load_map(rdir).values())
+        fresh = [it for it in items if str(it.get("id")) not in taken]
+        if not fresh:
+            self.bot.send("👥 Нових схвалених реплеїв підписників немає"
+                          + (f" (ще в роботі: {len(items)})." if items else "."))
+            return
+        self.bot.send(f"👥 Схвалених реплеїв підписників: {len(fresh)}. Скачую і ставлю в чергу запису.")
+        ok = bad = 0
+        for it in fresh:
+            rid, who = str(it["id"]), f"{it.get('nick') or '?'} · {it.get('tank') or '?'}"
+            name = SR.file_name(rid)
+            try:
+                data = SR.download(str(it.get("url") or ""))
+            except Exception as e:  # noqa: BLE001
+                bad += 1
+                self.bot.send(f"✖ {who}: не вдалося скачати — {e}")
+                continue
+            SR.remember(rdir, Path(name).stem, rid)
+            if self.accept(name, data, limits=False):
+                ok += 1
+            else:                                      # напр. інша версія гри — спробуємо після оновлення
+                bad += 1
+                m = SR.load_map(rdir)
+                m.pop(Path(name).stem, None)
+                (rdir / SR.MAP_FILE).write_text(json.dumps(m, ensure_ascii=False, indent=1), encoding="utf-8")
+        self.bot.send(f"👥 Реплеї підписників: у черзі {ok}" + (f", не взято {bad}" if bad else "")
+                      + ". Після нарізки на сайті з'явиться «✓ Нарізка готова».")
+
+    def mark_site_cut(self, info) -> None:
+        """Шортс із реплею підписника готовий — позначити на сайті «Нарізка готова»."""
+        from autocut.eu import site_replays as SR
+        rid = SR.rid_of(info.path) if info is not None and getattr(info, "path", "") else None
+        if not rid:
+            return
+        try:
+            SR.mark_cut(self.bot.cfg, str(self.bot.cfg.get("site_key") or ""), rid)
+            log.info("Сайт: реплей підписника %s — нарізка готова", rid)
+        except Exception as e:  # noqa: BLE001
+            log.warning("Сайт: не вдалося позначити нарізку %s: %s", rid, e)
+
     def on_eu_short(self, path, info) -> None:
         """Готовий шортс з реплею — одразу відео в чат (раніше лише текст, а відео надсилав Poster EU перед
         публікацією). «🗑 Не публікувати» — прибрати з черги EU-каналу."""
         from autocut.bot.telegram_bot import MAX_UPLOAD, make_preview
         from autocut.eu.replay_cards import Cards
+        threading.Thread(target=self.mark_site_cut, args=(info,), daemon=True).start()
         p = Path(path)
         if not hasattr(self, "eu_shorts"):
             self.eu_shorts = {}
