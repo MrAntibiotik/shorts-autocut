@@ -163,3 +163,21 @@ class RecutTest(SiteReplaysTest):
         self.assertEqual(tb.Bot.MENU_CMDS["👥 Реплеї підписників"], "/subs")
         from autocut.bot.access import OWNER_CMDS
         self.assertIn("/subs", OWNER_CMDS)
+
+
+class RerecordTest(RecutTest):
+    def test_subs_screen_rerecord(self):
+        rp, old, poster = self._recorded()
+        got = []
+        self.rb._retry_work = lambda st, cut_only: got.append(cut_only)
+        self.rb.show_subs()
+        cbs = [b["callback_data"] for row in self.bot.sent[-1][1]["inline_keyboard"] for b in row]
+        rr = [c for c in cbs if c.startswith("F|srr:")]
+        self.assertEqual(len(rr), 1)
+        with mock.patch("autocut.eu.replay_job.target_dir", return_value=poster):
+            toast = self.rb.on_callback({"message": {"message_id": 9}}, rr[0][2:])
+        self.rb.thread.join(2)
+        self.assertEqual(toast, "🎥 Записую заново")
+        self.assertEqual(got, [[]])                         # не «лише нарізка» — гра запише бій заново
+        self.assertFalse(rp.with_suffix(".recorded").exists())
+        self.assertFalse(old.exists())

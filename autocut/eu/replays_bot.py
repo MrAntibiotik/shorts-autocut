@@ -302,16 +302,16 @@ class ReplaysBot:
                     return f"{LIMIT_NAMES[field].capitalize()} від {fmt_n(int(num))}" if int(num) else "Без порогу"
         elif kind == "eudel":                    # «🗑 Не публікувати» під готовим шортсом EU
             return self.drop_eu_short(val, msg)
-        elif kind == "eurc":                     # «✂ Нарізати заново» під готовим шортсом: старий — з черги, новий
-            return self.recut_eu_short(val, msg)
-        elif kind == "src":                      # «✂ Нарізати заново» на екрані «👥 Реплеї підписників»
+        elif kind in ("eurc", "eurr"):           # «✂ Нарізати / 🎥 Записати заново» під готовим шортсом
+            return self.recut_eu_short(val, msg, "recut" if kind == "eurc" else "rerec")
+        elif kind in ("src", "srr"):             # «✂» / «🎥 Записати заново» на екрані «👥 Реплеї підписників»
             stem = (getattr(self, "redo", {}) or {}).get(val)
             st = self.state()
             if stem and not ((self.thread and self.thread.is_alive())
                              or busy(Path(st["replays_dir"]), own_running=False)):
                 self.bot.delete_msg(msg.get("message_id"))
                 self.drop_poster_copies(stem)
-            return self.redo_replay("recut", val)
+            return self.redo_replay("recut" if kind == "src" else "rerec", val)
         elif kind == "probs":                    # «♻ Не вдалися» — список із причинами
             self.show_problems()
             return None
@@ -668,6 +668,7 @@ class ReplaysBot:
                 self.eu_replays = {}
             self.eu_replays[key] = rp.stem
             row.append({"text": "✂ Нарізати заново", "callback_data": f"F|eurc:{key}"})
+            row.append({"text": "🎥 Записати заново", "callback_data": f"F|eurr:{key}"})
         kb = {"inline_keyboard": [row]}
         try:
             prev = make_preview(self.settings, p)
@@ -694,7 +695,7 @@ class ReplaysBot:
             f.unlink(missing_ok=True)
         return "🗑 Прибрано з черги Poster — не публікуватиметься"
 
-    def recut_eu_short(self, key: str, msg: dict) -> str:
+    def recut_eu_short(self, key: str, msg: dict, how: str = "recut") -> str:
         """«✂ Нарізати заново» під готовим шортсом: з готового запису (гра не потрібна). Старий шортс — з черги
         Poster, щоб не було двох; на його місце прийде новий."""
         stem = (getattr(self, "eu_replays", {}) or {}).get(key)
@@ -708,7 +709,7 @@ class ReplaysBot:
         self.redo = getattr(self, "redo", {}) or {}
         rkey = str(len(self.redo) + 1)
         self.redo[rkey] = stem
-        return self.redo_replay("recut", rkey)
+        return self.redo_replay(how, rkey)
 
     def drop_poster_copies(self, stem: str) -> int:
         """Шортси цього реплею, що ще чекають у черзі Poster (replay_<реплей>_*.mp4 + json), — прибрати."""
@@ -751,12 +752,14 @@ class ReplaysBot:
             key = str(len(self.redo) + 1)
             self.redo[key] = stem
             lines.append(f"• {d.get('player') or '?'} — {label}")
-            rows.append([{"text": f"✂ Нарізати заново: {label}"[:60], "callback_data": f"F|src:{key}"}])
+            rows.append([{"text": f"✂ {label}"[:40], "callback_data": f"F|src:{key}"},
+                         {"text": "🎥 Записати заново", "callback_data": f"F|srr:{key}"}])
         text = ("👥 Реплеї підписників (сайт, розділ «Реплеї підписників»).\n"
                 "«▶ Опрацювати схвалені» — забрати з сайту схвалені вами й ще не нарізані: запис і нарізка.")
         if lines:
-            text += ("\n\nОстанні записані — «✂ Нарізати заново» з готового запису (гра не потрібна), "
-                     "старий шортс прибирається з черги Poster:\n" + "\n".join(lines))
+            text += ("\n\nОстанні записані: «✂» — нарізати заново з готового запису (гра не потрібна); "
+                     "«🎥 Записати заново» — гра відтворить бій ще раз (напр. не зафіксувалась камера). "
+                     "Старий шортс прибирається з черги Poster:\n" + "\n".join(lines))
         self.bot.send(text, {"inline_keyboard": rows}, ttl=15 * 60)
 
     KIND_ICON = {"failed": "⏺ не записався", "lost": "📼 запис зник", "uncut": "✂ шортса немає"}
