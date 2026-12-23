@@ -338,7 +338,11 @@ class Obs:
             data = str(getattr(r, "image_data", "") or "").split(",", 1)[-1]
             return cv2.imdecode(np.frombuffer(base64.b64decode(data), np.uint8), cv2.IMREAD_COLOR)
         except Exception as e:  # noqa: BLE001
-            log.debug("Знімок OBS: %s", e)
+            if not getattr(self, "_shot_warned", False):
+                self._shot_warned = True
+                log.warning("Знімок сцени OBS не вдався (розпізнавання екрана не працюватиме): %s", e)
+            else:
+                log.debug("Знімок OBS: %s", e)
             return None
 
     def status(self) -> tuple[bool, str]:
@@ -683,6 +687,22 @@ def _game_window():
     return found[0] if found else None
 
 
+def _save_cam_frame(frames: list, replay: Path) -> None:
+    """Для розбору: кадр, на якому не прочитали напис про камеру, — у work/logs/camera_<реплей>.jpg."""
+    try:
+        import cv2
+        fr = next((f for f in reversed(frames) if f is not None), None)
+        if fr is None:
+            return
+        d = Path("work") / "logs"
+        d.mkdir(parents=True, exist_ok=True)
+        out = d / f"camera_{Path(replay).stem}.jpg"
+        cv2.imwrite(str(out), fr)
+        log.info("Кадр для перевірки збережено: %s", out.resolve())
+    except Exception as e:  # noqa: BLE001
+        log.debug("Кадр камери не збережено: %s", e)
+
+
 def click_player_view() -> bool:
     """Ліва кнопка миші в центрі вікна гри — камера переходить на танк гравця. True — клікнули."""
     if not WIN:
@@ -743,7 +763,7 @@ def record_one(replay: Path, info: ReplayInfo | None, opts: RecordOptions, obs: 
         detector = EndDetector() if opts.detect_end else None
         cam = EndDetector() if opts.check_camera else None   # напис про камеру внизу екрана після кліку
         cam_checks: list[float] = []
-        cam_clicks, cam_done, cam_frames = 0, False, []
+        cam_clicks, cam_done, cam_frames, cam_read, cam_frames_seen = 0, False, [], False, []
         if cam:
             cam.warm()                       # моделі розпізнавання — завантажити, поки гра вантажиться
         last_end_check, end_at = t0, None
@@ -817,15 +837,18 @@ def record_one(replay: Path, info: ReplayInfo | None, opts: RecordOptions, obs: 
                 if cam_checks:
                     continue
                 state, seen = None, ""
+                shot_ok = any(fr is not None for fr in cam_frames)
                 for frame in cam_frames:                            # перший кадр, де видно напис
                     state = cam.camera(frame)
                     seen = (getattr(cam, "last_text", "") or "").strip()
                     if state:
                         break
-                cam_frames = []
+                cam_frames_seen, cam_frames = cam_frames, []
                 if state is None:                                   # напис міг з'явитися із запізненням (гра
                     state = cam.camera(obs.screenshot(width=CAM_SHOT_W))   # підвисла) — ще раз дивимось перед кліком
                     seen = (getattr(cam, "last_text", "") or "").strip()
+                if len(re.sub(r"[^\w]", "", seen)) >= 3:
+                    cam_read = True                                 # хоч щось на екрані прочитали
                 if state:
                     log.info("Напис про камеру: «%s» → %s", seen[:120], state)
                 if state == "player":
@@ -833,6 +856,17 @@ def record_one(replay: Path, info: ReplayInfo | None, opts: RecordOptions, obs: 
                     cam_done = True
                     if on_camera:
                         on_camera(state, seen)
+                elif state is None and not cam_read:
+                    # Екран не читається зовсім (знімок OBS порожній або розпізнавання нічого не бачить). Кожен клік
+                    # ПЕРЕМИКАЄ камеру — «наосліп» 8 кліків повертали її назад (парна кількість). Лишаємо один клік:
+                    # найімовірніше, камеру вже зафіксовано.
+                    log.warning("Напис про камеру не прочитати: %s — більше не клікаю (кожен клік перемикає камеру)",
+                                "знімок OBS порожній (OBS не віддає кадр сцени)" if not shot_ok
+                                else "на знімку не розпізнано жодного слова")
+                    _save_cam_frame(cam_frames_seen, replay)
+                    cam_done = True
+                    if on_camera:
+                        on_camera("blind", "")
                 elif cam_clicks < opts.max_camera_clicks:
                     # вільна камера або напису «Fixed camera activated» немає — клікаємо ще (лівою кнопкою)
                     log.info("%s — клікаю ще раз (%d/%d)", "Увімкнулась вільна камера" if state == "free" else

@@ -435,6 +435,8 @@ def _run_all(settings, opts, rec_opts, replays, summary, progress, cancel, alive
                     shown = f"«{text[:80]}»" if text else "напису не видно"
                     if state == "player":
                         stage(rp, "cam", "done", f"від гравця · {shown}")
+                    elif state == "blind":
+                        stage(rp, "cam", "skip", "екран не читається — один клік, без перемикань")
                     elif state == "free":
                         stage(rp, "cam", "run", f"вільна — клікаю ще раз · {shown}")
                     else:
