@@ -230,14 +230,12 @@ def stats_uk(info: ReplayInfo) -> str:
 
 
 def title_uk(info: ReplayInfo, vehicle: str | None = None) -> str:
-    """Назва шортса українською: «Leopard1 — 7 412 шкоди на карті Prokhorovka 🔥»."""
+    """Назва шортса — як у шортсів зі стрімів (рішення 21.12): лише танк і що зроблено, більше з двох:
+    «PTZ 78 — 10 096 шкоди» або «ІС-7 — 6 100 засвіту». Карта, фраги — в описі."""
     veh = vehicle or info.vehicle or "Танк"
-    t = f"{veh} — {_n(info.damage)} шкоди" if info.damage else f"{veh} — геймплей"
-    if info.map_name:
-        t += f" на карті {info.map_name}"
-    if info.kills >= 5:
-        t += f", {info.kills} {plural(info.kills, 'фраг', 'фраги', 'фрагів')}"
-    return (t + " 🔥")[:100]
+    if info.assist > info.damage:
+        return f"{veh} — {_n(info.assist)} засвіту"[:100]
+    return (f"{veh} — {_n(info.damage)} шкоди" if info.damage else f"{veh} — геймплей")[:100]
 
 
 def is_interesting(info: ReplayInfo, min_damage: int = 0, min_kills: int = 0) -> bool:

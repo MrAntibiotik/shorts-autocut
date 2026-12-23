@@ -61,7 +61,7 @@ class ReplayMetaTest(unittest.TestCase):
         self.assertEqual(title_en(info), "Leopard1 — 7,412 damage on Prokhorovka 🔥")
         self.assertEqual(info.stats_line, "7,412 damage · 3 kills · 1,250 assist")
         from autocut.eu.replay_meta import plural, stats_uk, title_uk
-        self.assertEqual(title_uk(info), "Leopard1 — 7 412 шкоди на карті Prokhorovka 🔥")
+        self.assertEqual(title_uk(info), "Leopard1 — 7 412 шкоди")
         self.assertEqual(stats_uk(info), "7 412 шкоди · 3 фраги · 1 250 засвіту")
         self.assertEqual([plural(n, "фраг", "фраги", "фрагів") for n in (1, 2, 5, 11, 21, 22)],
                          ["фраг", "фраги", "фрагів", "фрагів", "фраг", "фраги"])
@@ -281,7 +281,7 @@ class PosterHandoffTest(unittest.TestCase):
         opts = ReplayJobOptions(replays_dir=self.d, publish_dir=self.d / "ready_en")
         js = poster_json(info, opts)
         self.assertEqual(js["status"], "ready_to_post")
-        self.assertEqual(js["youtube"]["title"], "Leopard1 — 7 412 шкоди на карті Prokhorovka 🔥")
+        self.assertEqual(js["youtube"]["title"], "Leopard1 — 7 412 шкоди")
         self.assertNotIn("SomePlayer", js["youtube"]["description"])          # нік гравця не пишемо
         self.assertEqual(js["youtube"]["hashtags"], ["#worldoftanks", "#wot", "#танки", "#mr_antibiotik", "#shorts"])
         self.assertIn("Перемога!", js["youtube"]["description"])

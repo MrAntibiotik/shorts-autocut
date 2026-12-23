@@ -61,3 +61,17 @@ class CoverTextTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class ReplayStatsTest(unittest.TestCase):
+    def test_replay_stats_override_ocr(self):
+        from autocut.core.pipeline import apply_battle_stats
+        battles = [{"damage_total": 1200, "assist_total": 0}, {"damage_total": 8700, "assist_total": 500}]
+        apply_battle_stats(battles, {"damage": 10096, "assist": 746, "tank": "PTZ 78"})
+        self.assertEqual(battles[1], {"damage_total": 10096, "assist_total": 746, "tank": "PTZ 78"})
+        self.assertEqual(cover_text(battles[1]), "10 096 шкоди")
+
+    def test_replay_title(self):
+        from autocut.eu.replay_meta import ReplayInfo, title_uk
+        self.assertEqual(title_uk(ReplayInfo(path="x", vehicle="PTZ 78", damage=10096, assist=746)), "PTZ 78 — 10 096 шкоди")
+        self.assertEqual(title_uk(ReplayInfo(path="x", vehicle="T-100 LT", damage=1500, assist=6100)), "T-100 LT — 6 100 засвіту")

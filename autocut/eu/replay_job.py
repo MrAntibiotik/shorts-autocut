@@ -303,7 +303,8 @@ def replays_output_dir(settings: dict) -> Path:
     return d
 
 
-def cut_recording(settings: dict, recording: Path, cta_text: str, progress=None, cancel=None) -> list[Path]:
+def cut_recording(settings: dict, recording: Path, cta_text: str, progress=None, cancel=None,
+                  info: ReplayInfo | None = None) -> list[Path]:
     """Автонарізка одного запису реплею профілем wot_replay_en. Повертає готові MP4."""
     from autocut.core.pipeline import Job, JobOptions, Progress
     from autocut.eu import game_area
@@ -313,7 +314,9 @@ def cut_recording(settings: dict, recording: Path, cta_text: str, progress=None,
         progress("Перевірка кадру: чи гра на весь екран", 0.0)
     game_copy = game_area.crop_to_game(settings, Path(recording))   # гра у вікні, меншому за кадр → лише гра
     jopts = JobOptions(recordings=[game_copy or recording], profile_id=PROFILE_ID, cta_text=cta_text, render=True,
-                       separation=False, subtitles=False, speech_ai=False, highlights=False)
+                       separation=False, subtitles=False, speech_ai=False, highlights=False,
+                       battle_stats=({"damage": info.damage, "assist": info.assist, "tank": info.vehicle}
+                                     if info is not None else {}))
     import threading
 
     from autocut.core.resolve_export import write_status
@@ -451,7 +454,8 @@ def _run_all(settings, opts, rec_opts, replays, summary, progress, cancel, alive
                 stage(rp, "cut", "run", "шукаю моменти…")
                 shorts = cut_recording(settings, video, opts.cta_text,
                                        progress=lambda st_, f: (sub(st_, 0.6 + 0.4 * f),
-                                                                stage(rp, "cut", "run", f"{int(f * 100)}%")), cancel=cancel)
+                                                                stage(rp, "cut", "run", f"{int(f * 100)}%")), cancel=cancel,
+                                       info=info)
                 summary["shorts"] += [str(s) for s in shorts]
                 if not shorts:
                     log.info("%s: шортсів немає (у бою не знайдено моментів)", rp.name)

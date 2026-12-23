@@ -68,6 +68,7 @@ class JobOptions:
     cta_y: float | None = None                  # висота центру заклику: частка висоти кадру (0 — верх, 1 — низ)
     separation: bool = True
     chapters_only: bool = False                 # лише таймкоди для YouTube: розпізнати бої, без звуку й рендеру
+    battle_stats: dict = field(default_factory=dict)   # точні підсумки бою з реплею {damage, assist, tank}
 
 
 @dataclass
@@ -303,6 +304,8 @@ class Job:
             stage("Розпізнавання екрану (лічильники, повідомлення про шкоду, таймер)", 0.01, 0.45)
             from autocut.core.vision_detector import detect
             vision_events, battles, _ = detect(st, prof, info, start, end, progress=P.sub(0, 1))
+        if opts.battle_stats and battles:          # запис реплею: точні підсумки з файлу реплею замість розпізнаних
+            apply_battle_stats(battles, opts.battle_stats)
         if opts.chapters_only:                     # «🕘 Лише таймкоди»: бої знайдено — далі не йдемо
             stage("Звіт і маркери", 0.99, 1.0)
             return {"path": str(path), "duration": info.duration, "battles": chapters_brief(battles), "shorts": []}
@@ -518,6 +521,21 @@ class Job:
     def overlays(self, cues: list[Cue], cta: dict | None, layout: Layout, tmp: Path,
                  cover: dict | None = None) -> list[Overlay]:
         return build_overlays(self.settings, cues, cta, layout, tmp, cover)
+
+
+def apply_battle_stats(battles: list[dict], stats: dict) -> None:
+    """Запис реплею — один бій: підсумки з файлу реплею точні (лічильник на екрані міг не дочитатись).
+    Ставимо їх бою з найбільшою розпізнаною шкодою / засвітом (якщо бій розбився на частини)."""
+    from autocut.core.selection import battle_strength
+    b = max(battles, key=battle_strength)
+    if int(stats.get("damage") or 0):
+        b["damage_total"] = int(stats["damage"])
+    if int(stats.get("assist") or 0):
+        b["assist_total"] = int(stats["assist"])
+    if str(stats.get("tank") or "").strip():
+        b["tank"] = str(stats["tank"]).strip()
+    log.info("  Підсумки з реплею: %s шкоди, %s засвіту%s", b.get("damage_total"), b.get("assist_total"),
+             f", {b['tank']}" if b.get("tank") else "")
 
 
 def cover_text(battle: dict | None) -> str:
