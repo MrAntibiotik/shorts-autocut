@@ -831,7 +831,7 @@ class CameraCheckTest(unittest.TestCase):
             rr.record_one(Path(__file__), None, opts, obs)
         self.assertEqual(len(clicks), 1)
 
-    def _record_end(self, ended_at):
+    def _record_end(self, ended_at, readable=True):
         """record_one з розпізнаванням кінця бою: ended_at(секунда від старту) -> слово або None.
         Повертає, на якій секунді зупинився запис."""
         from unittest import mock
@@ -848,11 +848,30 @@ class CameraCheckTest(unittest.TestCase):
         with mock.patch.object(rr, "game_exe", return_value=Path(__file__)), \
                 mock.patch.object(rr.subprocess, "Popen", return_value=proc), mock.patch.object(rr, "kill_game"), \
                 mock.patch.object(rr, "game_running", return_value=True), \
-                mock.patch.object(rr.EndDetector, "ended", lambda self, img: ended_at(clock["t"] - 1000.0)), \
+                mock.patch.object(rr.EndDetector, "ended", lambda self, img: (setattr(self, "seen_text", readable),
+                                                                               ended_at(clock["t"] - 1000.0))[1]), \
                 mock.patch.object(rr.time, "time", side_effect=lambda: clock["t"]), \
                 mock.patch.object(rr.time, "sleep", side_effect=lambda s: clock.__setitem__("t", clock["t"] + s)):
             rr.record_one(Path(__file__), None, opts, obs)
         return stopped[0]
+
+    def test_seen_text_flag(self):
+        from unittest import mock
+        from shorts import replay_record as rr
+        d = rr.EndDetector()
+        with mock.patch.object(rr.EndDetector, "text", return_value=""):
+            self.assertIsNone(d.ended(object()))
+        self.assertFalse(getattr(d, "seen_text", False))
+        with mock.patch.object(rr.EndDetector, "text", return_value="фрагів 3 шкода 2500"):
+            self.assertIsNone(d.ended(object()))
+        self.assertTrue(d.seen_text)
+        with mock.patch.object(rr.EndDetector, "text", return_value="перемога!"):
+            self.assertEqual(d.ended(object()), "перемога")
+
+    def test_unreadable_screen_stops_on_estimate(self):
+        """Екран не читається зовсім (жодного слова) — не чекати «Перемогу» ще 4 хв, зупинка за розрахунком."""
+        stop = self._record_end(lambda t: None, readable=False)               # розрахунок ~135 с
+        self.assertLess(stop, 145)
 
     def test_battle_longer_than_estimate_is_not_cut(self):
         """Гра вантажилась довше / бій довший за розрахунок — запис іде далі, поки на екрані немає «Victory»."""

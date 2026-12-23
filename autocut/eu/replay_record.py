@@ -275,7 +275,11 @@ class EndDetector:
         return state
 
     def ended(self, img) -> str | None:
-        return end_word(self.text(img))
+        t = self.text(img)
+        self.last_text = t
+        if len(re.sub(r"[^\w]", "", t)) >= 4:     # на екрані хоч щось прочиталось — розпізнавання працює
+            self.seen_text = True
+        return end_word(t)
 
 
 def end_word(text: str) -> str | None:
@@ -746,7 +750,9 @@ def record_one(replay: Path, info: ReplayInfo | None, opts: RecordOptions, obs: 
         end_hits, overrun_logged = 0, False
         while True:
             el = time.time() - t0
-            watching = bool(detector and not detector.failed and end_at is None)
+            # чекати «Перемогу» понад розрахований час — лише якщо екран узагалі читається (інакше марно: +4 хв)
+            watching = bool(detector and not detector.failed and end_at is None
+                            and getattr(detector, "seen_text", False))
             if el >= total and watching and el < min(opts.max_s, total + opts.overrun_s):
                 if not overrun_logged:
                     overrun_logged = True
@@ -754,7 +760,10 @@ def record_one(replay: Path, info: ReplayInfo | None, opts: RecordOptions, obs: 
                              "(до +%d с), щоб не обрізати бій", int(opts.overrun_s))
             elif el >= total:
                 if watching:
-                    log.warning("Кінця бою на екрані так і не видно (+%d с) — зупиняю запис", int(el - total))
+                    log.warning("Кінця бою на екрані так і не видно (+%d с) — зупиняю запис. Останнє прочитане: «%s»",
+                                int(el - total), (getattr(detector, "last_text", "") or "")[:120])
+                elif detector and end_at is None:
+                    log.warning("Екран не читається (жодного слова за запис) — зупиняю за розрахованим часом")
                 break
             if cancel and cancel():
                 raise Cancelled()
