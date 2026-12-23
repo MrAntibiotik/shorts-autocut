@@ -20,7 +20,7 @@ log = logging.getLogger("replays")
 
 PROFILE_ID = "wot_replay_en"
 GAME_FOLDER = "WoT"
-HASHTAGS = ["#worldoftanks", "#wot", "#танки", "#mr_antibiotik", "#shorts"]
+HASHTAGS = ["#worldoftanks", "#wot", "#танки", "#mr_antibiotik"]   # без #shorts — рішення 23.12
 
 
 @dataclass
