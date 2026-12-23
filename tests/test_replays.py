@@ -956,3 +956,47 @@ class ImportSeenTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class FrozenFrameTest(unittest.TestCase):
+    def test_frames_same(self):
+        import numpy as np
+        from autocut.eu.replay_record import frames_same
+        x = np.linspace(0, 200, 1280, dtype=np.float32)
+        a = np.repeat(np.tile(x, (720, 1))[:, :, None], 3, axis=2).astype(np.uint8)   # гладкий «пейзаж»
+        a[300:420, 500:780] = 40                                                       # «танк»
+        self.assertTrue(frames_same(a, a.copy()))
+        b = a.copy()
+        b[20:40, 600:640] = 255 - b[20:40, 600:640]          # змінились цифри таймера — бій іде
+        self.assertFalse(frames_same(a, b))
+        self.assertFalse(frames_same(a, None))
+        black = np.zeros((720, 1280, 3), np.uint8)
+        self.assertFalse(frames_same(black, black.copy()))   # чорний кадр — не «кінець»
+
+    def test_stops_when_picture_freezes(self):
+        """Текст не читається, але кадр завмер (кінець відтворення) — запис зупиняється, не чекає розрахунку."""
+        import numpy as np
+        from unittest import mock
+        from shorts import replay_record as rr
+        clock = {"t": 1000.0}
+        opts = rr.RecordOptions(game_dir=Path("."), load_s=5, click_at=(), tail_s=0, default_battle_s=300,
+                                max_s=1000, detect_end=True, check_camera=False)
+        rng = np.random.default_rng(2)
+        frozen = rng.integers(0, 255, (360, 640, 3), dtype=np.uint8)
+        obs = mock.Mock()
+        obs.status.return_value = (True, "00:00:10")
+        obs.screenshot.side_effect = lambda *a, **k: (frozen if clock["t"] - 1000 >= 200
+                                                      else rng.integers(0, 255, (360, 640, 3), dtype=np.uint8))
+        stopped = []
+        obs.stop.side_effect = lambda: (stopped.append(clock["t"] - 1000.0), __file__)[1]
+        proc = mock.Mock()
+        proc.poll.return_value = None
+        with mock.patch.object(rr, "game_exe", return_value=Path(__file__)), \
+                mock.patch.object(rr.subprocess, "Popen", return_value=proc), mock.patch.object(rr, "kill_game"), \
+                mock.patch.object(rr, "game_running", return_value=True), \
+                mock.patch.object(rr.EndDetector, "ended", lambda self, img: None), \
+                mock.patch.object(rr.time, "time", side_effect=lambda: clock["t"]), \
+                mock.patch.object(rr.time, "sleep", side_effect=lambda s: clock.__setitem__("t", clock["t"] + s)):
+            rr.record_one(Path(__file__), None, opts, obs)
+        self.assertGreaterEqual(stopped[0], 210)
+        self.assertLess(stopped[0], 235)                     # розрахунок був ~335 с

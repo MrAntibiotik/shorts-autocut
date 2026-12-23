@@ -209,3 +209,18 @@ class ResumeTest(BatchTest):
                 self.assertFalse(batch.processing_busy(self.settings))
         finally:
             self.p4.start()
+
+
+class ReplayBusyTest(unittest.TestCase):
+    def test_replay_recording_blocks_batch(self):
+        from unittest import mock
+        from autocut.main import batch
+        with mock.patch.object(batch, "read_status", create=True), \
+             mock.patch("autocut.core.resolve_export.read_status", return_value={}), \
+             mock.patch.object(batch, "cli_job_running", return_value=False), \
+             mock.patch.object(batch, "replay_recording", return_value=True):
+            self.assertTrue(batch.processing_busy({}))
+        with mock.patch("autocut.core.resolve_export.read_status", return_value={}), \
+             mock.patch.object(batch, "cli_job_running", return_value=False), \
+             mock.patch.object(batch, "replay_recording", return_value=False):
+            self.assertFalse(batch.processing_busy({}))

@@ -282,6 +282,26 @@ class EndDetector:
         return end_word(t)
 
 
+def frames_same(a, b) -> bool:
+    """Два знімки OBS однакові — картинка завмерла. Строго: у бою навіть техніка в кущах «рухає» таймер
+    і мінікарту — така дрібна, але різка зміна вже означає «не однакові»."""
+    if a is None or b is None:
+        return False
+    try:
+        import cv2
+        import numpy as np
+        if a.shape != b.shape:
+            return False
+        ga = cv2.cvtColor(cv2.resize(a, (640, 360), interpolation=cv2.INTER_AREA), cv2.COLOR_BGR2GRAY)
+        gb = cv2.cvtColor(cv2.resize(b, (640, 360), interpolation=cv2.INTER_AREA), cv2.COLOR_BGR2GRAY)
+        if float(ga.std()) < 3:                       # суцільний (чорний) кадр — це не екран кінця бою
+            return False
+        d = np.abs(ga.astype(np.int16) - gb.astype(np.int16))
+        return float(d.mean()) < 1.0 and int((d > 25).sum()) < 20    # навіть цифри таймера — сотні пікселів
+    except Exception:  # noqa: BLE001
+        return False
+
+
 def end_word(text: str) -> str | None:
     """Слово кінця бою як окреме слово («draw», а не «withdraw»/«drawn»)."""
     t = (text or "").lower()
@@ -768,6 +788,7 @@ def record_one(replay: Path, info: ReplayInfo | None, opts: RecordOptions, obs: 
             cam.warm()                       # моделі розпізнавання — завантажити, поки гра вантажиться
         last_end_check, end_at = t0, None
         end_hits, overrun_logged = 0, False
+        still, prev_shot = 0, None
         while True:
             el = time.time() - t0
             # чекати «Перемогу» понад розрахований час — лише якщо екран узагалі читається (інакше марно: +4 хв)
@@ -811,7 +832,15 @@ def record_one(replay: Path, info: ReplayInfo | None, opts: RecordOptions, obs: 
             if (detector and end_at is None and time.time() - t0 >= end_from
                     and time.time() - last_end_check >= 5):
                 last_end_check = time.time()
-                word = detector.ended(obs.screenshot())
+                shot = obs.screenshot()
+                word = detector.ended(shot)
+                # Запасна ознака кінця, без розпізнавання тексту: відтворення закінчилось — кадр завмирає
+                # (у бою завжди щось рухається: таймер, мінікарта, техніка). Незмінний ≥15 с — кінець.
+                still = still + 1 if frames_same(prev_shot, shot) else 0
+                prev_shot = shot
+                if still >= 3 and not word:
+                    log.info("Кадр не змінюється вже %d с — відтворення бою закінчилось, зупиняю запис", still * 5)
+                    break
                 end_hits = end_hits + 1 if word else 0
                 if word and end_hits == 1:
                     log.info("На екрані «%s» — схоже на кінець бою, перевіряю ще раз", word)

@@ -133,7 +133,19 @@ def processing_busy(settings: dict) -> bool:
     st = read_status(settings) or {}
     if st.get("status") == "running" and time.time() - float(st.get("heartbeat") or 0) < 120:
         return True
+    if replay_recording(settings):
+        return True
     return cli_job_running()
+
+
+def replay_recording(settings: dict) -> bool:
+    """Іде запис реплею (гра + OBS + розпізнавання екрана). Нарізка стріму в цей час забирає відеокарту —
+    розпізнавання напису камери й кінця бою не встигає, тож новий стрім не починаємо, поки запис не скінчиться."""
+    try:
+        from autocut.eu.replay_state import busy, effective
+        return busy(Path(effective(settings)["replays_dir"]))
+    except Exception:  # noqa: BLE001
+        return False
 
 
 class BatchRunner:
