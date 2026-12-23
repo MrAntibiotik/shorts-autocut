@@ -302,6 +302,16 @@ class ReplaysBot:
                     return f"{LIMIT_NAMES[field].capitalize()} від {fmt_n(int(num))}" if int(num) else "Без порогу"
         elif kind == "eudel":                    # «🗑 Не публікувати» під готовим шортсом EU
             return self.drop_eu_short(val, msg)
+        elif kind == "eurc":                     # «✂ Нарізати заново» під готовим шортсом: старий — з черги, новий
+            return self.recut_eu_short(val, msg)
+        elif kind == "src":                      # «✂ Нарізати заново» на екрані «👥 Реплеї підписників»
+            stem = (getattr(self, "redo", {}) or {}).get(val)
+            st = self.state()
+            if stem and not ((self.thread and self.thread.is_alive())
+                             or busy(Path(st["replays_dir"]), own_running=False)):
+                self.bot.delete_msg(msg.get("message_id"))
+                self.drop_poster_copies(stem)
+            return self.redo_replay("recut", val)
         elif kind == "probs":                    # «♻ Не вдалися» — список із причинами
             self.show_problems()
             return None
@@ -628,7 +638,7 @@ class ReplaysBot:
         """Шортс із реплею підписника готовий — позначити на сайті «Нарізка готова»."""
         from autocut.eu import site_replays as SR
         rid = SR.rid_of(info.path) if info is not None and getattr(info, "path", "") else None
-        if not rid:
+        if not rid or len(str(self.bot.cfg.get("site_key") or "")) < 24:
             return
         try:
             SR.mark_cut(self.bot.cfg, str(self.bot.cfg.get("site_key") or ""), rid)
@@ -651,7 +661,14 @@ class ReplaysBot:
         cap = (f"🎮 Готовий шортс з реплею\n{Cards.head(info)[2:]}\n"
                + ("📤 У черзі Poster (основний канал) — він поставить його в розклад і надішле перед публікацією."
                   if in_poster else f"📁 {p.parent}"))
-        kb = {"inline_keyboard": [[{"text": "🗑 Не публікувати", "callback_data": f"F|eudel:{key}"}]]}
+        row = [{"text": "🗑 Не публікувати", "callback_data": f"F|eudel:{key}"}]
+        rp = Path(info.path) if info is not None and getattr(info, "path", "") else None
+        if rp is not None and rp.with_suffix(".recorded").exists():
+            if not hasattr(self, "eu_replays"):
+                self.eu_replays = {}
+            self.eu_replays[key] = rp.stem
+            row.append({"text": "✂ Нарізати заново", "callback_data": f"F|eurc:{key}"})
+        kb = {"inline_keyboard": [row]}
         try:
             prev = make_preview(self.settings, p)
             if prev.stat().st_size > MAX_UPLOAD:
@@ -676,6 +693,71 @@ class ReplaysBot:
         for f in (p, p.with_suffix(".json")):
             f.unlink(missing_ok=True)
         return "🗑 Прибрано з черги Poster — не публікуватиметься"
+
+    def recut_eu_short(self, key: str, msg: dict) -> str:
+        """«✂ Нарізати заново» під готовим шортсом: з готового запису (гра не потрібна). Старий шортс — з черги
+        Poster, щоб не було двох; на його місце прийде новий."""
+        stem = (getattr(self, "eu_replays", {}) or {}).get(key)
+        if not stem:
+            return "Кнопка застаріла (бот перезапускався) — надішліть реплей ще раз: буде «✂ Нарізати заново»"
+        st = self.state()
+        if (self.thread and self.thread.is_alive()) or busy(Path(st["replays_dir"]), own_running=False):
+            return "⏺ Зараз іде запис — натисніть ще раз, коли закінчиться"
+        self.drop_eu_short(key, msg)                        # старий шортс — з черги Poster і з чату
+        self.drop_poster_copies(stem)
+        self.redo = getattr(self, "redo", {}) or {}
+        rkey = str(len(self.redo) + 1)
+        self.redo[rkey] = stem
+        return self.redo_replay("recut", rkey)
+
+    def drop_poster_copies(self, stem: str) -> int:
+        """Шортси цього реплею, що ще чекають у черзі Poster (replay_<реплей>_*.mp4 + json), — прибрати."""
+        from autocut.eu.replay_job import ReplayJobOptions, target_dir
+        st = self.state()
+        try:
+            root = target_dir(ReplayJobOptions(replays_dir=Path(st["replays_dir"]),
+                                               publish_dir=Path(st["publish_dir"])
+                                               if str(st.get("publish_dir") or "").strip() else None))
+        except Exception as e:  # noqa: BLE001
+            log.warning("Папка Poster: %s", e)
+            return 0
+        if root is None:
+            return 0
+        n = 0
+        for mp4 in (root / "WoT").glob(f"replay_{stem}_*.mp4"):
+            for f in (mp4, mp4.with_suffix(".json")):
+                f.unlink(missing_ok=True)
+            n += 1
+        if n:
+            log.info("З черги Poster прибрано старі шортси реплею %s: %d", stem, n)
+        return n
+
+    # -------------------------------------------------------------- «👥 Реплеї підписників» (головне меню)
+    def show_subs(self) -> None:
+        """Екран реплеїв підписників: забрати схвалені з сайту + останні нарізані — «✂ Нарізати заново»."""
+        from autocut.eu import site_replays as SR
+        rdir = Path(self.state()["replays_dir"])
+        m = SR.load_map(rdir)
+        self.redo = getattr(self, "redo", {}) or {}
+        rows = [[{"text": "▶ Опрацювати схвалені на сайті", "callback_data": "F|subs"}]]
+        lines = []
+        done = [s for s in m if (rdir / f"{s}.recorded").exists()]
+        for stem in reversed(done[-6:]):
+            try:
+                d = json.loads((rdir / f"{stem}.json").read_text(encoding="utf-8"))
+            except Exception:  # noqa: BLE001
+                d = {}
+            label = f"{d.get('vehicle') or stem} · {fmt_n(int(d.get('damage') or 0))} шкоди"
+            key = str(len(self.redo) + 1)
+            self.redo[key] = stem
+            lines.append(f"• {d.get('player') or '?'} — {label}")
+            rows.append([{"text": f"✂ Нарізати заново: {label}"[:60], "callback_data": f"F|src:{key}"}])
+        text = ("👥 Реплеї підписників (сайт, розділ «Реплеї підписників»).\n"
+                "«▶ Опрацювати схвалені» — забрати з сайту схвалені вами й ще не нарізані: запис і нарізка.")
+        if lines:
+            text += ("\n\nОстанні записані — «✂ Нарізати заново» з готового запису (гра не потрібна), "
+                     "старий шортс прибирається з черги Poster:\n" + "\n".join(lines))
+        self.bot.send(text, {"inline_keyboard": rows}, ttl=15 * 60)
 
     KIND_ICON = {"failed": "⏺ не записався", "lost": "📼 запис зник", "uncut": "✂ шортса немає"}
 

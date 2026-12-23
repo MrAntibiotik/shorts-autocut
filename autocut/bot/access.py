@@ -12,7 +12,7 @@ from __future__ import annotations
 ROLE_NAMES = {"owner": "👑 власник", "admin": "🛠 адмін", "viewer": "👁 перегляд", "pending": "⏳ чекає рішення"}
 CONTROL = ("owner", "admin")
 # лише власник: оновлення/відкат програми, EU-реплеї, доступ
-OWNER_CMDS = {"/update", "/replays", "/users", "/cutall"}
+OWNER_CMDS = {"/update", "/replays", "/users", "/cutall", "/subs"}
 OWNER_ACTS = {"U", "B", "F", "A", "Q"}
 VIEWER_CMDS = {"/start", "/help", "/status", "/clear"}
 

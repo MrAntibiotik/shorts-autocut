@@ -104,3 +104,62 @@ class SiteReplaysTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class RecutTest(SiteReplaysTest):
+    def _recorded(self, stem="sub_111-5"):
+        rdir = self.d / "replays"
+        rdir.mkdir(parents=True, exist_ok=True)
+        rp = rdir / f"{stem}.wotreplay"
+        rp.write_bytes(self.data)
+        video = self.d / "rec.mkv"
+        video.write_bytes(b"x")
+        rp.with_suffix(".recorded").write_text(str(video), encoding="utf-8")
+        rp.with_suffix(".json").write_text('{"player": "Sub1", "vehicle": "PTZ 78", "damage": 10096}', encoding="utf-8")
+        SR.remember(rdir, stem, "111-5")
+        poster = self.d / "poster_ready"
+        (poster / "WoT").mkdir(parents=True, exist_ok=True)
+        old = poster / "WoT" / f"replay_{stem}_short1.mp4"
+        old.write_bytes(b"v")
+        old.with_suffix(".json").write_text("{}", encoding="utf-8")
+        return rp, old, poster
+
+    def test_recut_button_under_ready_short_drops_old(self):
+        rp, old, poster = self._recorded()
+        got = []
+        self.rb._retry_work = lambda st, cut_only: got.append(cut_only)
+        with mock.patch("autocut.bot.telegram_bot.make_preview", side_effect=RuntimeError("no ffmpeg")), \
+             mock.patch.object(SR, "mark_cut") as mc, \
+             mock.patch("autocut.eu.replay_job.target_dir", return_value=poster):
+            from autocut.eu.replay_meta import ReplayInfo
+            self.rb.on_eu_short(old, ReplayInfo(path=str(rp), vehicle="PTZ 78", damage=10096))
+            cbs = [b["callback_data"] for row in self.bot.sent[-1][1]["inline_keyboard"] for b in row]
+            self.assertIn("F|eurc:0", cbs)
+            toast = self.rb.on_callback({"message": {"message_id": 7}}, "eurc:0")
+        self.rb.thread.join(2)
+        self.assertEqual(toast, "✂ Нарізаю заново")
+        self.assertEqual(got, [[rp]])                       # лише нарізка, без нового запису
+        self.assertFalse(old.exists())                      # старий шортс — з черги Poster
+        self.assertFalse(old.with_suffix(".json").exists())
+        mc.assert_not_called()                              # без ключа на сайт не стукаємо
+
+    def test_subs_screen_lists_recorded_with_recut(self):
+        rp, old, poster = self._recorded()
+        got = []
+        self.rb._retry_work = lambda st, cut_only: got.append(cut_only)
+        self.rb.show_subs()
+        text, markup = self.bot.sent[-1][:2]
+        self.assertIn("PTZ 78", text)
+        cbs = [b["callback_data"] for row in markup["inline_keyboard"] for b in row]
+        self.assertEqual(cbs[0], "F|subs")
+        with mock.patch("autocut.eu.replay_job.target_dir", return_value=poster):
+            self.rb.on_callback({"message": {"message_id": 8}}, cbs[1][2:])
+        self.rb.thread.join(2)
+        self.assertEqual(got, [[rp]])
+        self.assertFalse(old.exists())
+
+    def test_main_menu_button(self):
+        from autocut.bot import telegram_bot as tb
+        self.assertEqual(tb.Bot.MENU_CMDS["👥 Реплеї підписників"], "/subs")
+        from autocut.bot.access import OWNER_CMDS
+        self.assertIn("/subs", OWNER_CMDS)
