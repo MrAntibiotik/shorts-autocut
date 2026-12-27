@@ -723,6 +723,41 @@ def _save_cam_frame(frames: list, replay: Path) -> None:
         log.debug("Кадр камери не збережено: %s", e)
 
 
+def window_too_small(win: tuple, screen: tuple) -> bool:
+    """Вікно гри (ліво, верх, право, низ) займає помітно менше за екран (ширина, висота)."""
+    w, h = win[2] - win[0], win[3] - win[1]
+    sw, sh = screen
+    return sw > 0 and sh > 0 and w * h < 0.9 * sw * sh
+
+
+def fit_game_window() -> bool:
+    """Гра відкрилась у вікні, меншому за екран (тоді запис — не лише гра) — розгорнути вікно на весь екран.
+    Повноекранну гру не чіпаємо. True — розгорнули."""
+    if not WIN:
+        return False
+    try:
+        import ctypes
+        from ctypes import wintypes
+        user32 = ctypes.windll.user32
+        hwnd = _game_window()
+        if not hwnd:
+            return False
+        r = wintypes.RECT()
+        user32.GetWindowRect(hwnd, ctypes.byref(r))
+        screen = (user32.GetSystemMetrics(0), user32.GetSystemMetrics(1))
+        if not window_too_small((r.left, r.top, r.right, r.bottom), screen):
+            return False
+        user32.ShowWindow(hwnd, 3)                   # SW_MAXIMIZE: вікно гри — на весь екран
+        user32.SetForegroundWindow(hwnd)
+        log.warning("Гра відкрилась у вікні %dx%d (екран %dx%d) — розгорнула на весь екран. Щоб так не було, "
+                    "у налаштуваннях гри: Графіка → Режим екрана → «Повноекранний» або «Вікно без рамки»",
+                    r.right - r.left, r.bottom - r.top, *screen)
+        return True
+    except Exception as e:  # noqa: BLE001
+        log.warning("Не вдалося розгорнути вікно гри: %s", e)
+        return False
+
+
 def click_player_view() -> bool:
     """Ліва кнопка миші в центрі вікна гри — камера переходить на танк гравця. True — клікнули."""
     if not WIN:
@@ -851,6 +886,8 @@ def record_one(replay: Path, info: ReplayInfo | None, opts: RecordOptions, obs: 
                 clicks.pop(0)
                 if cam_done:                                        # уже зафіксовано — більше не клікаємо
                     continue
+                if not cam_clicks and fit_game_window():            # гра у вікні — спершу на весь екран
+                    time.sleep(2)
                 if cam and not cam_clicks:                          # зелене було ще до кліку — йому не віримо
                     cam.green_before = green_text(obs.screenshot(width=CAM_SHOT_W))
                 click_player_view()

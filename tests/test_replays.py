@@ -1000,3 +1000,11 @@ class FrozenFrameTest(unittest.TestCase):
             rr.record_one(Path(__file__), None, opts, obs)
         self.assertGreaterEqual(stopped[0], 210)
         self.assertLess(stopped[0], 235)                     # розрахунок був ~335 с
+
+
+class GameWindowTest(unittest.TestCase):
+    def test_window_too_small(self):
+        from autocut.eu.replay_record import window_too_small
+        self.assertTrue(window_too_small((100, 100, 1380, 820), (2560, 1440)))
+        self.assertFalse(window_too_small((0, 0, 2560, 1440), (2560, 1440)))
+        self.assertFalse(window_too_small((-8, -8, 2568, 1408), (2560, 1440)))   # розгорнуте вікно з рамкою
