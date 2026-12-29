@@ -453,7 +453,7 @@ def gui(settings, log_file: Path):
     hl_row.pack(anchor="w")
     tk.Checkbutton(hl_row, text="Хайлайти (7–8 хв, увесь кадр стріму) для боїв зі шкодою або засвітом від",
                    variable=v_hl).pack(side="left")
-    v_hl_min = tk.IntVar(value=int(state.get("hl_min_v2", 6500)))   # v2: поріг 7000 → 6500 (21.12)
+    v_hl_min = tk.IntVar(value=int(state.get("hl_min_v3", 6000)))   # v3: поріг 6500 → 6000 (29.12)
     tk.Spinbox(hl_row, from_=0, to=20000, increment=500, width=6, textvariable=v_hl_min).pack(side="left", padx=4)
     v_hl_best = tk.BooleanVar(value=state.get("hl_best", True))
     tk.Checkbutton(opts_frame, text="    + найкращий бій кожного запису — хайлайт завжди (навіть нижче порогу)",
@@ -673,8 +673,8 @@ def gui(settings, log_file: Path):
         try:
             hl_min = max(0, int(v_hl_min.get()))
         except (tk.TclError, ValueError):
-            hl_min = 6500
-        state.update(day_n=day_n, day_date=date.today().isoformat(), cta_y_pct=int(v_cta_y.get()), hl_min_v2=hl_min)
+            hl_min = 6000
+        state.update(day_n=day_n, day_date=date.today().isoformat(), cta_y_pct=int(v_cta_y.get()), hl_min_v3=hl_min)
         state.update(profile=prof, cta=text_tpl, render=v_render.get(), subtitles_on=v_subs.get(),
                      speech_ai_on=v_sai.get(), highlights_on=v_hl.get(), hl_best=v_hl_best.get(), separation=v_sep.get(), last_dir=state.get("last_dir") or str(Path(recs[0]).parent))
         save_state(settings, state)
@@ -838,7 +838,7 @@ def auto_options(settings: dict, recs: list[Path], state: dict | None = None) ->
         cta_text=tpl.replace("{день}", str(day)).replace("{day}", str(day)),
         render=bool(state.get("render", True)), subtitles=bool(state.get("subtitles_on", False)),
         separation=bool(state.get("separation", True)), speech_ai=bool(state.get("speech_ai_on", False)),
-        highlights=bool(state.get("highlights_on", True)), hl_min=int(state.get("hl_min_v2", 6500)),
+        highlights=bool(state.get("highlights_on", True)), hl_min=int(state.get("hl_min_v3", 6000)),
         hl_best=bool(state.get("hl_best", True)), cta_y=(int(cta_y) / 100 if cta_y else None))
 
 

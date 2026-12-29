@@ -73,11 +73,11 @@ class BatchTest(unittest.TestCase):
     def test_auto_options_from_window(self):
         from autocut.app.run_job import auto_options
         st = {"cta": "День {день} марафону", "day_n": 5, "day_date": "2026-12-19", "highlights_on": True,
-              "hl_min_v2": 6500, "hl_best": False, "subtitles_on": True, "cta_y_pct": 80, "profile": "wot"}
+              "hl_min_v3": 6000, "hl_best": False, "subtitles_on": True, "cta_y_pct": 80, "profile": "wot"}
         o = auto_options({}, [self.rec / "2026-12-21 20-00-00.mkv"], st)
         self.assertEqual(o.cta_text, "День 7 марафону")
         self.assertTrue(o.highlights and o.subtitles and not o.hl_best)
-        self.assertEqual((o.hl_min, o.cta_y, o.profile_id), (6500, 0.8, "wot"))
+        self.assertEqual((o.hl_min, o.cta_y, o.profile_id), (6000, 0.8, "wot"))
 
     def test_bot_button(self):
         class Api:
