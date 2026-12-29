@@ -47,6 +47,10 @@ DEFAULT_SETTINGS: dict = {
     },
     "processing": {"chunk_minutes": 10, "hwaccel": "cuda"},
     "separation": {"enabled": True, "model": "htdemucs", "device": "cuda", "shifts": 0, "overlap": 0.25},
+    # Рішення користувача 29.12: поки він грає (WorldOfTanks.exe, відкритий не Різаком) — обробка на паузі
+    "gaming": {
+        "pause_processing": True,
+    },
     "cleanup": {
         "enabled": True,
         "keep_days": 14,

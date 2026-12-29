@@ -204,6 +204,10 @@ class BatchRunner:
             if processing_busy(self.settings):         # у вікні програми йде інша обробка — чекаємо
                 time.sleep(30)
                 continue
+            from autocut.core import gaming
+            if gaming.user_playing(self.settings):    # рішення користувача 29.12: поки він грає — не нарізаємо
+                time.sleep(30)
+                continue
             rec = Path(files[0])
             total = len(files) + len(q.get("done", [])) + len(q.get("failed", []))
             n = total - len(files) + 1

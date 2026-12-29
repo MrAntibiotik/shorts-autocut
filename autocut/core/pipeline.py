@@ -88,6 +88,13 @@ class Progress:
     def report(self, frac: float):
         if self.cancel_flag and self.cancel_flag():
             raise Cancelled()
+        from autocut.core import gaming        # рішення користувача 29.12: поки він грає — обробка на паузі
+        if gaming.user_playing():
+            stage = self.stage
+            gaming.wait_while_playing(cancel=self.cancel_flag, on_pause=lambda on: self.callback and self.callback(
+                f"🎮 Пауза — йде гра. {stage}" if on else stage, self.base))
+            if self.cancel_flag and self.cancel_flag():
+                raise Cancelled()
         if self.callback:
             self.callback(self.stage, min(1.0, self.base + self.span * max(0.0, min(1.0, frac))))
 
@@ -138,6 +145,8 @@ class Job:
 
     # ------------------------------------------------------------------ головне
     def run(self) -> dict:
+        from autocut.core import gaming
+        gaming.configure(self.settings)
         self.out.mkdir(parents=True, exist_ok=True)
         self.work.mkdir(parents=True, exist_ok=True)
         if not self.opts.separation:

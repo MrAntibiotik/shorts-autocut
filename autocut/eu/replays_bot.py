@@ -570,6 +570,9 @@ class ReplaysBot:
             log.warning("Сторож запису: %s", e)
         st = self.state()
         self.cleanup_records(st)
+        from autocut.core import gaming
+        if not (self.thread and self.thread.is_alive()) and gaming.user_playing(self.bot.settings):
+            return            # рішення користувача 29.12: ви граєте — реплеї запишемо й наріжемо після гри
         if (st.get("instant", True) and not self.user_stopped and time.time() >= self.hold_until
                 and not (self.thread and self.thread.is_alive()) and self.pending(st)
                 and not busy(Path(st["replays_dir"]), own_running=False)):
