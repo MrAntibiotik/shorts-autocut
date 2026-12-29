@@ -45,3 +45,14 @@ class GamingTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class FfmpegRunWaitsTest(unittest.TestCase):
+    def test_ffmpeg_not_started_while_playing(self):
+        from autocut.core import media
+        calls = []
+        with mock.patch.object(gaming, "wait_while_playing", side_effect=lambda *a, **k: calls.append("wait")), \
+                mock.patch.object(media.subprocess, "run", return_value=mock.Mock(returncode=0)):
+            media.run(["C:/ffmpeg/bin/ffmpeg.exe", "-version"])
+            media.run(["ffprobe", "-version"])
+        self.assertEqual(calls, ["wait"])                  # ffprobe (мить) — без очікування

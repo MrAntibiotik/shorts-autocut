@@ -59,6 +59,9 @@ def find_tool(settings: dict, name: str) -> str:
 
 def run(cmd: list[str], check: bool = True, timeout: float | None = None) -> subprocess.CompletedProcess:
     log.debug("RUN %s", " ".join(cmd))
+    if "ffmpeg" in Path(cmd[0]).name.lower():   # рішення користувача 29.12: поки він грає — ffmpeg не запускаємо
+        from autocut.core import gaming
+        gaming.wait_while_playing()
     res = subprocess.run(cmd, capture_output=True, timeout=timeout, creationflags=_NO_WINDOW)
     if check and res.returncode != 0:
         err = res.stderr.decode("utf-8", "replace")[-1500:]
