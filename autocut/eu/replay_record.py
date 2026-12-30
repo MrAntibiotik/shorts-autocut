@@ -154,8 +154,8 @@ END_WORDS = ("відтворення запису", "запису бою зак�
 # Ліва кнопка в реплеї перемикає камеру: вільний огляд ↔ за напрямком гравця («фіксація камери»).
 # Точний напис залежить від мови й версії клієнта — шукаємо корені слів і стан (увімкнено / вимкнено).
 CAM_FREE = ("вільн", "свобод", "free")                          # вільна камера
-CAM_LOCK = ("фікс", "фиксир", "закріп", "прив'яз", "привяз", "fixed", "fix cam", "lock", "слідк", "слеж",
-            "follow")   # прив'язка до гравця: «Fixed camera activated.»
+CAM_LOCK = ("береж", "сохран", "saved cam", "фікс", "фиксир", "закріп", "прив'яз", "привяз", "fixed", "fix cam", "lock", "слідк", "слеж",
+            "follow")   # прив'язка до гравця: «Fixed camera activated.», українською — «Збережена камера активована»
 CAM_PLAYER = ("першої особи", "першого лиця", "первого лица", "first person", "first-person",
               "від гравця", "камера гравця", "player camera", "від обличчя")
 CAM_ON = ("увімкн", "ввімкн", "включ", "активн", "активов", " on", "enabled", "activated")
@@ -189,6 +189,8 @@ def _camera_state(text: str) -> str | None:
     if any(w in t for w in CAM_FREE):
         return "player" if off and not on else "free"
     if any(w in t for w in CAM_LOCK):
+        return "free" if off and not on else "player"
+    if ("камер" in t or "camera" in t) and (on or off):        # «… камера активована» без першого слова
         return "free" if off and not on else "player"
     return None
 

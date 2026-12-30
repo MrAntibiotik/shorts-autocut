@@ -1056,7 +1056,10 @@ class CameraCropTest(unittest.TestCase):
 class UkrainianCameraTest(unittest.TestCase):
     def test_ukrainian_camera_messages(self):
         from autocut.eu.replay_record import camera_state, end_word
-        cases = {"Фіксовану камеру ввімкнено": "player", "Фіксовану камеру вимкнено": "free",
+        cases = {"Збережена камера активована": "player",           # точний напис гри (скриншот 30.12)
+                 "Збережена камера деактивована": "free", "Збережена камера активована.": "player",
+                 "3бережена камера активована": "player",            # «З» як цифра «3» — шукаємо «береж»
+                 "Фіксовану камеру ввімкнено": "player", "Фіксовану камеру вимкнено": "free",
                  "Фіксацію камери активовано": "player", "Фіксацію камери деактивовано": "free",
                  "Фiксовану камеру ввiмкнено": "player",               # латинська «i» від розпізнавання
                  "Вільну камеру ввімкнено": "free", "Fixed camera activated": "player"}
