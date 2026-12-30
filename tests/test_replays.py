@@ -1008,3 +1008,28 @@ class GameWindowTest(unittest.TestCase):
         self.assertTrue(window_too_small((100, 100, 1380, 820), (2560, 1440)))
         self.assertFalse(window_too_small((0, 0, 2560, 1440), (2560, 1440)))
         self.assertFalse(window_too_small((-8, -8, 2568, 1408), (2560, 1440)))   # розгорнуте вікно з рамкою
+
+
+class WaitStreamCutTest(unittest.TestCase):
+    def test_waits_until_stream_cut_done(self):
+        from unittest import mock
+        from autocut.eu import replay_job as rj
+        busy = iter([True, True, False])
+        stages, beats = [], []
+        with mock.patch.object(rj, "stream_cut_running", side_effect=lambda s: next(busy)), \
+                mock.patch("time.sleep") as sl:
+            rj._wait_stream_cut({}, Path("x.wotreplay"), lambda *a: stages.append(a), lambda: beats.append(1), None)
+        self.assertEqual(sl.call_count, 2)
+        self.assertEqual(stages[0][1:3], ("rec", "wait"))
+        self.assertEqual(len(beats), 2)
+
+    def test_replay_cut_status_is_not_stream(self):
+        import time
+        from unittest import mock
+        from autocut.eu import replay_job as rj
+        st = {"status": "running", "heartbeat": time.time(), "stage": "Нарізка реплею"}
+        with mock.patch("autocut.core.resolve_export.read_status", return_value=st), \
+                mock.patch("autocut.main.batch.cli_job_running", return_value=False):
+            self.assertFalse(rj.stream_cut_running({}))
+            st["stage"] = "Розпізнавання екрану"
+            self.assertTrue(rj.stream_cut_running({}))

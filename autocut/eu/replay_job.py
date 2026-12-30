@@ -408,6 +408,41 @@ def _run(settings, opts, rec_opts, replays, summary, progress, cancel, alive, on
                     stage(None, "obs", "done", "OBS закрито після запису")
 
 
+def stream_cut_running(settings: dict) -> bool:
+    """Іде нарізка стріму (вікно програми або «✂ Нарізати необроблені стріми»). Вона забирає відеокарту, і під час
+    запису реплею розпізнавання напису камери не встигає — камера лишається вільною (так було 23.12 і 29.12)."""
+    try:
+        import time as _t
+
+        from autocut.core.resolve_export import read_status
+        from autocut.main.batch import cli_job_running
+        st = read_status(settings) or {}
+        if (st.get("status") == "running" and _t.time() - float(st.get("heartbeat") or 0) < 120
+                and not str(st.get("stage") or "").startswith("Нарізка реплею")):
+            return True
+        return cli_job_running()
+    except Exception:  # noqa: BLE001
+        return False
+
+
+def _wait_stream_cut(settings, rp, stage, alive, cancel, every: float = 20.0) -> None:
+    """Перед записом реплею — дочекатися кінця нарізки стріму (запис іде в реальному часі й потребує відеокарти)."""
+    import time as _t
+    waited = False
+    while stream_cut_running(settings):
+        if not waited:
+            waited = True
+            log.info("%s: іде нарізка стріму — запис реплею почнеться після неї (інакше не зафіксується камера)",
+                     rp.name)
+            stage(rp, "rec", "wait", "чекаю, поки закінчиться нарізка стріму (потрібна відеокарта)")
+        alive()
+        if cancel and cancel():
+            return
+        _t.sleep(every)
+    if waited:
+        log.info("Нарізку стріму завершено — починаю запис %s", rp.name)
+
+
 def _run_all(settings, opts, rec_opts, replays, summary, progress, cancel, alive, on_short, obs, stage):
     from autocut.eu.replay_record import record_one, record_seconds
     for i, rp in enumerate(replays):
@@ -424,6 +459,7 @@ def _run_all(settings, opts, rec_opts, replays, summary, progress, cancel, alive
         cur = "rec" if opts.record else "cut"
         try:
             if opts.record:
+                _wait_stream_cut(settings, rp, stage, alive, cancel)
                 total = record_seconds(info, rec_opts)
                 stage(rp, "rec", "run", f"0:00 / ~{_mmss(total)}")
 
