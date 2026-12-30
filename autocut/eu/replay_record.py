@@ -158,8 +158,10 @@ CAM_LOCK = ("фікс", "фиксир", "закріп", "прив'яз", "при
             "follow")   # прив'язка до гравця: «Fixed camera activated.»
 CAM_PLAYER = ("першої особи", "першого лиця", "первого лица", "first person", "first-person",
               "від гравця", "камера гравця", "player camera", "від обличчя")
-CAM_ON = ("увімкн", "включ", "активн", " on", "enabled", "activated")
-CAM_OFF = ("вимкн", "выключ", "відключ", "отключ", " off", "disabled", "deactivated")
+CAM_ON = ("увімкн", "ввімкн", "включ", "активн", "активов", " on", "enabled", "activated")
+CAM_OFF = ("вимкн", "відімкн", "деактив", "выключ", "відключ", "отключ", " off", "disabled", "deactivated")
+# Розпізнавання (uk+en) інколи пише в українських словах латинські літери-двійники («Фiксовану», «ввiмкнено»).
+_LAT2CYR = str.maketrans("iaeocpxykmthb", "іаеосрхукмтнв")
 
 
 CAM_SHOTS_AFTER_CLICK = (0.8, 1.6, 2.6, 3.8)   # коли знімати кадр після кліку (напис висить кілька секунд)
@@ -167,7 +169,15 @@ CAM_SHOT_W = 2560   # знімок для напису про камеру — �
 
 
 def camera_state(text: str) -> str | None:
-    """«free» — вільна камера, «player» — за гравцем, None — напису про камеру немає."""
+    """«free» — вільна камера, «player» — за гравцем, None — напису про камеру немає.
+    Напис буває англійською й українською («Фіксовану камеру ввімкнено»)."""
+    st = _camera_state(text)
+    if st is None and text and re.search(r"[а-яіїєґ]", text.lower()):
+        st = _camera_state(text.lower().translate(_LAT2CYR))      # латинські двійники в українських словах
+    return st
+
+
+def _camera_state(text: str) -> str | None:
     t = f" {(text or '').lower()} "
     off = any(w in t for w in CAM_OFF)
     t_on = t
@@ -304,8 +314,11 @@ def frames_same(a, b) -> bool:
 
 
 def end_word(text: str) -> str | None:
-    """Слово кінця бою як окреме слово («draw», а не «withdraw»/«drawn»)."""
+    """Слово кінця бою як окреме слово («draw», а не «withdraw»/«drawn»). Українські слова — і з латинськими
+    літерами-двійниками, як їх інколи пише розпізнавання («пeрeмога»)."""
     t = (text or "").lower()
+    if re.search(r"[а-яіїєґ]", t):
+        t = f"{t} {t.translate(_LAT2CYR)}"
     for w in END_WORDS:
         if re.search(r"(?<![\w])" + re.escape(w) + r"(?![\w])", t):
             return w

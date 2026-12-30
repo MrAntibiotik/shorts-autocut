@@ -1051,3 +1051,16 @@ class CameraCropTest(unittest.TestCase):
                                                                            "fixed camera activated")[1]):
             self.assertEqual(d.camera(img), "player")
         self.assertEqual(seen["shape"][0], 970 - 300)          # від 30 % висоти (приціл) до низу
+
+
+class UkrainianCameraTest(unittest.TestCase):
+    def test_ukrainian_camera_messages(self):
+        from autocut.eu.replay_record import camera_state, end_word
+        cases = {"Фіксовану камеру ввімкнено": "player", "Фіксовану камеру вимкнено": "free",
+                 "Фіксацію камери активовано": "player", "Фіксацію камери деактивовано": "free",
+                 "Фiксовану камеру ввiмкнено": "player",               # латинська «i» від розпізнавання
+                 "Вільну камеру ввімкнено": "free", "Fixed camera activated": "player"}
+        for text, want in cases.items():
+            self.assertEqual(camera_state(text), want, text)
+        self.assertEqual(end_word("ПEРEМОГА!"), "перемога")             # латинські «E»
+        self.assertIsNone(end_word("withdraw"))
