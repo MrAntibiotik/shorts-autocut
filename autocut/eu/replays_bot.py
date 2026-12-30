@@ -698,6 +698,24 @@ class ReplaysBot:
             f.unlink(missing_ok=True)
         return "🗑 Прибрано з черги Poster — не публікуватиметься"
 
+    def cam_report(self, rp=None, stage=None, state=None, detail="", *_):
+        """Камеру не зафіксовано — власнику в Telegram кадр, який бачив Різак у момент кліку, і що прочитав.
+        Так причину видно з телефона, без доступу до ПК."""
+        if stage != "cam" or state != "skip" or rp is None:
+            return
+        try:
+            from autocut.eu.replay_record import cam_frame_path
+            p = cam_frame_path(rp)
+            cap = (f"📷 Камера в реплеї «{Path(rp).stem}» не зафіксувалась: {detail}\n"
+                   "Це кадр, який бачив Різак після кліку. Перешли його в чат із Claude — так видно причину.")[:1000]
+            if p.exists() and time.time() - p.stat().st_mtime < 3600 and hasattr(self.bot, "api"):
+                self.bot.api.send_file("sendPhoto", "photo", p, chat_id=self.bot.cid, caption=cap)
+            else:
+                self.bot.send(cap.replace("Це кадр, який бачив Різак після кліку. ", "Кадру немає (OBS не віддав "
+                                                                                         "знімок). "))
+        except Exception as e:  # noqa: BLE001
+            log.warning("Кадр камери не надіслано: %s", e)
+
     def recut_eu_short(self, key: str, msg: dict, how: str = "recut") -> str:
         """«✂ Нарізати заново» під готовим шортсом: з готового запису (гра не потрібна). Старий шортс — з черги
         Poster, щоб не було двох; на його місце прийде новий."""
@@ -872,6 +890,7 @@ class ReplaysBot:
                 def on_stage(*a, _cards=self.cards):
                     self.beat()
                     _cards.stage(*a)
+                    self.cam_report(*a)
                 summary = run(self.settings, jopts, None, who="Telegram-бот", on_stage=on_stage,
                               progress=self.beat, cancel=cancel.is_set, on_short=self.on_eu_short)
                 lines = [f"✂ Нарізку повторено: шортсів {len(summary['shorts'])}, у Poster {len(summary['published'])}."]
@@ -1060,6 +1079,7 @@ class ReplaysBot:
                 def on_stage(*a, _cards=self.cards):
                     self.beat()
                     _cards.stage(*a)
+                    self.cam_report(*a)
                 summary = run(self.settings, jopts, ropts, who="Telegram-бот", on_stage=on_stage,
                               progress=self.beat, cancel=cancel.is_set, on_short=self.on_eu_short)
             except Busy as e:

@@ -668,6 +668,10 @@ class CameraCheckTest(unittest.TestCase):
         for x in range(520, 760, 6):
             top[100:116, x:x + 3] = (40, 230, 120)                 # угорі — не той напис
         self.assertFalse(green_text(top))
+        aim = img.copy()
+        for x in range(520, 760, 6):
+            aim[330:346, x:x + 3] = (40, 230, 120)                 # в області прицілу (центр) — теж напис камери
+        self.assertTrue(green_text(aim))
         d = EndDetector()
         d.text = lambda crop: ""                                   # слів не впізнали
         self.assertEqual(d.camera(text), "player")
@@ -1033,3 +1037,17 @@ class WaitStreamCutTest(unittest.TestCase):
             self.assertFalse(rj.stream_cut_running({}))
             st["stage"] = "Розпізнавання екрану"
             self.assertTrue(rj.stream_cut_running({}))
+
+
+class CameraCropTest(unittest.TestCase):
+    def test_reads_from_crosshair_area_down(self):
+        import numpy as np
+        from unittest import mock
+        from autocut.eu import replay_record as rr
+        d = rr.EndDetector()
+        img = np.zeros((1000, 2000, 3), dtype=np.uint8)
+        seen = {}
+        with mock.patch.object(rr.EndDetector, "text", lambda self, crop: (seen.__setitem__("shape", crop.shape),
+                                                                           "fixed camera activated")[1]):
+            self.assertEqual(d.camera(img), "player")
+        self.assertEqual(seen["shape"][0], 970 - 300)          # від 30 % висоти (приціл) до низу

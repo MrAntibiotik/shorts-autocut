@@ -181,3 +181,26 @@ class RerecordTest(RecutTest):
         self.assertEqual(got, [[]])                         # не «лише нарізка» — гра запише бій заново
         self.assertFalse(rp.with_suffix(".recorded").exists())
         self.assertFalse(old.exists())
+
+
+class CamReportTest(SiteReplaysTest):
+    def test_sends_frame_when_camera_not_fixed(self):
+        import os
+        from autocut.eu.replay_record import cam_frame_path
+        cwd = os.getcwd()
+        os.chdir(self.d)
+        try:
+            p = cam_frame_path("sub_1-1")
+            p.parent.mkdir(parents=True, exist_ok=True)
+            p.write_bytes(b"jpg")
+            self.bot.api = mock.Mock()
+            self.bot.cid = 42
+            self.rb.cam_report(Path("sub_1-1.wotreplay"), "cam", "skip", "напис не розпізнано")
+            args = self.bot.api.send_file.call_args
+            self.assertEqual(args[0][:2], ("sendPhoto", "photo"))
+            self.assertIn("не зафіксувалась", args[1]["caption"])
+            self.bot.api.reset_mock()
+            self.rb.cam_report(Path("sub_1-1.wotreplay"), "cam", "done", "від гравця")
+            self.bot.api.send_file.assert_not_called()
+        finally:
+            os.chdir(cwd)

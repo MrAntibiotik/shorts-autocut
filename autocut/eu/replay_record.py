@@ -184,14 +184,14 @@ def camera_state(text: str) -> str | None:
 
 
 def green_text(img) -> bool:
-    """Яскраво-зелений рядок тексту внизу по центру (над панеллю снарядів) — так гра пише, що камеру
-    прив'язано до гравця. Трава/кущі сюди не потрапляють: вони темніші й жовтуватіші (R близько до G)."""
+    """Яскраво-зелений рядок тексту по центру — унизу над панеллю снарядів або в області прицілу (буває і так) —
+    так гра пише, що камеру прив'язано до гравця. Трава/кущі сюди не потрапляють: вони темніші й жовтуватіші."""
     if img is None:
         return False
     try:
         import numpy as np
         h, w = img.shape[:2]
-        crop = np.asarray(img[int(h * 0.55):int(h * 0.92), int(w * 0.2):int(w * 0.8)]).astype(int)
+        crop = np.asarray(img[int(h * 0.3):int(h * 0.92), int(w * 0.2):int(w * 0.8)]).astype(int)
         b, g, r = crop[..., 0], crop[..., 1], crop[..., 2]          # кадр з OBS — у BGR
         # «Fixed camera activated.» — приблизно RGB(113,181,47): зелений канал 160–195, синій низький.
         # Трава/кущі жовтіші (R близько до G) і темніші — їх відсікає різниця G-R.
@@ -257,8 +257,9 @@ class EndDetector:
         except Exception as e:  # noqa: BLE001
             log.debug("Розпізнавання тексту не підготовлено заздалегідь: %s", e)
 
-    def camera(self, img, bottom: float = 0.4) -> str | None:
-        """Напис унизу екрана після кліку («Fixed camera activated.» — зелений над панеллю снарядів):
+    def camera(self, img, bottom: float = 0.7) -> str | None:
+        """Напис після кліку («Fixed camera activated.» — зелений): зазвичай унизу над панеллю снарядів, але інколи
+        гра пише його в області прицілу (центр екрана) — тому читаємо від 30 % висоти до низу.
         «free» — вільна камера, «player» — зафіксована за гравцем, None — напису немає."""
         if img is None:
             return None
@@ -707,6 +708,10 @@ def _game_window():
     return found[0] if found else None
 
 
+def cam_frame_path(replay) -> Path:
+    return Path("work") / "logs" / f"camera_{Path(replay).stem}.jpg"
+
+
 def _save_cam_frame(frames: list, replay: Path) -> None:
     """Для розбору: кадр, на якому не прочитали напис про камеру, — у work/logs/camera_<реплей>.jpg."""
     try:
@@ -714,9 +719,8 @@ def _save_cam_frame(frames: list, replay: Path) -> None:
         fr = next((f for f in reversed(frames) if f is not None), None)
         if fr is None:
             return
-        d = Path("work") / "logs"
-        d.mkdir(parents=True, exist_ok=True)
-        out = d / f"camera_{Path(replay).stem}.jpg"
+        out = cam_frame_path(replay)
+        out.parent.mkdir(parents=True, exist_ok=True)
         cv2.imwrite(str(out), fr)
         log.info("Кадр для перевірки збережено: %s", out.resolve())
     except Exception as e:  # noqa: BLE001
@@ -945,7 +949,9 @@ def record_one(replay: Path, info: ReplayInfo | None, opts: RecordOptions, obs: 
                     now = time.time()
                     cam_checks = [now + d for d in CAM_SHOTS_AFTER_CLICK]
                 else:
-                    log.warning("Камера не зафіксувалась після %d кліків", cam_clicks)
+                    log.warning("Камера не зафіксувалась після %d кліків. Останнє прочитане: «%s»",
+                                cam_clicks, seen[:120])
+                    _save_cam_frame(cam_frames_seen, replay)
                     cam_done = True
                     if on_camera:
                         on_camera(None, seen)
